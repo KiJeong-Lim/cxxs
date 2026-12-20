@@ -85,6 +85,10 @@ public:
         static constexpr Cell WHITE = 1;
         static constexpr Cell BLACK = 2;
         static constexpr Cell INDETERMINED = 3;
+        enum class Mode {
+            classic, // enumerate every placement of each line's clue
+            fast     // dynamic programming over (cell, block): O(length * blocks) per line
+        };
     private:
         const std::size_t m;
         const std::size_t n;
@@ -94,14 +98,19 @@ public:
         Array<bool> col_dones;
         Array<Cell> board;
         bool contradiction;
+        const Mode mode;
     public:
-        Solver(const Array<Array<int>> &rows, const Array<Array<int>> &cols);
+        Solver(const Array<Array<int>> &rows, const Array<Array<int>> &cols, Mode mode = Mode::classic);
         Solver() = delete;
         String solve(void);
     private:
         Cell &at(std::size_t i, std::size_t j);
         bool traverseRow(std::size_t i);
         bool traverseCol(std::size_t j);
+        bool traverseRowFast(std::size_t i);
+        bool traverseColFast(std::size_t j);
+        bool solveLineFast(const Array<int> &clue, std::size_t first, std::size_t step, std::size_t len);
+        bool isLineDone(std::size_t first, std::size_t step, std::size_t len) const;
     };
 private:
     Array<Array<int>> rows;
@@ -112,7 +121,7 @@ public:
     ~Nonogram() = default;
     Nonogram(const Nonogram &other) = default;
     bool isWellFormed(void) const;
-    Solver mkSolver(void) const;
+    Solver mkSolver(Solver::Mode mode = Solver::Mode::classic) const;
     static Nonogram scanPuzzle(const char *file_name);
 };
 
@@ -143,7 +152,7 @@ namespace scratch
 {
     extern SerialPrinter sout;
     extern SerialPrinter serr;
-    void solvenonogram(void);
+    void solvenonogram(Nonogram::Solver::Mode mode = Nonogram::Solver::Mode::classic);
     void fifteenpuzzle(void);
     void main(void);
 }
