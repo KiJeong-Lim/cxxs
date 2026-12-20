@@ -125,6 +125,34 @@ public:
     static Nonogram scanPuzzle(const char *file_name);
 };
 
+class FifteenPuzzle {
+public:
+    class Exception : public std::exception {
+    private:
+        String err_msg;
+    public:
+        Exception(const char *err_msg);
+        ~Exception() = default;
+        Exception(const Exception &other) = default;
+        const char *what(void) const noexcept override
+        {
+            return err_msg.c_str();
+        }
+    };
+private:
+    Array<int> tiles; // tiles[4 * row + column], 0 is the blank
+public:
+    FifteenPuzzle(const Array<int> &tiles);
+    FifteenPuzzle() = delete;
+    ~FifteenPuzzle() = default;
+    FifteenPuzzle(const FifteenPuzzle &other) = default;
+    bool isWellFormed(void) const;
+    bool isSolvable(void) const;
+    Array<int> solve(void) const; // a shortest list of the tiles to slide into the blank
+    String show(void) const;
+    static FifteenPuzzle scanPuzzle(const char *file_name);
+};
+
 class SerialPrinter {
     typedef unsigned char byte;
     const char *const msg_prefix;
