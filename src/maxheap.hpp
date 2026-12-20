@@ -8,7 +8,7 @@ class MaxHeap {
     bool (*const _greater_than)(const ELEM &lhs, const ELEM &rhs);
     ELEM _default_value;
     Array<ELEM> _elems;
-    int _size;
+    Nat _size;
 public:
     MaxHeap()
         : _greater_than{ [](const ELEM &lhs, const ELEM &rhs){ return lhs > rhs; } }, _default_value{ 0 }, _elems{ Array<ELEM>(N, _default_value) }, _size{ 0 }
@@ -25,7 +25,7 @@ public:
     MaxHeap(MaxHeap &&other) = delete;
     Nat size(void) const
     {
-        return int2size_t(_size);
+        return _size;
     }
     bool isEmpty(void) const
     {
@@ -40,9 +40,9 @@ public:
         for (Nat p = i; ; i = p) {
             const Nat l = 2 * i + 1;
             const Nat r = 2 * i + 2;
-            if (l < N && _greater_than(_elems[l], _elems[p]))
+            if (l < _size && _greater_than(_elems[l], _elems[p]))
                 p = l;
-            if (r < N && _greater_than(_elems[r], _elems[p]))
+            if (r < _size && _greater_than(_elems[r], _elems[p]))
                 p = r;
             if (p == i) 
                 break;
@@ -54,10 +54,12 @@ public:
         if (isFull())
             return false;
         else {
-            _size++;
-            _elems[_size] = new_elem;
-            for (int i = (int)(N / 2) - 1; i >= 0; i--)
-                heapify(i);
+            Nat i = _size++;
+            _elems[i] = new_elem;
+            while (i > 0 && _greater_than(_elems[i], _elems[(i - 1) / 2])) {
+                std::swap(_elems[i], _elems[(i - 1) / 2]);
+                i = (i - 1) / 2;
+            }
             return true;
         }
     }
@@ -74,11 +76,10 @@ public:
             throw std::out_of_range{ "the heap is empty\n" };
         else {
             const ELEM res = _elems[0];
+            _size--;
             _elems[0] = _elems[_size];
             _elems[_size] = _default_value;
-            _size--;
-            for (int i = (int)(N / 2) - 1; i >= 0; i--)
-                heapify(i);
+            heapify(0);
             return res;
         }
     }

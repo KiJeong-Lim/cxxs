@@ -8,8 +8,8 @@
 static void test_prompt(const char *msg);
 static char hex2char(unsigned int hex);
 
-SerialPrinter scratch::sout{ .prefix = "sout> " };
-SerialPrinter scratch::serr{ .prefix = "serr> " };
+SerialPrinter scratch::sout{ "sout> " };
+SerialPrinter scratch::serr{ "serr> " };
 
 void test::io()
 {
@@ -229,54 +229,54 @@ SerialPrinter SerialPrinter::operator<<(const bool b)
 {
     trick();
     std::cout << (b ? "true" : "false");
-    return SerialPrinter{ .prefix = nullptr, .lend = true };
+    return SerialPrinter{ nullptr, true };
 }
 
 SerialPrinter SerialPrinter::operator<<(const SerialPrinter::byte x)
 {
     trick();
     std::cout << "0x" << hex2char(x / 16) << hex2char(x % 16);
-    return SerialPrinter{ .prefix = nullptr, .lend = true };
+    return SerialPrinter{ nullptr, true };
 }
 
 SerialPrinter SerialPrinter::operator<<(const int n)
 {
     trick();
     std::cout << n;
-    return SerialPrinter{ .prefix = nullptr, .lend = true };
+    return SerialPrinter{ nullptr, true };
 }
 
 SerialPrinter SerialPrinter::operator<<(const char *const s)
 {
     trick();
     std::cout << s;
-    return SerialPrinter{ .prefix = nullptr, .lend = true };
+    return SerialPrinter{ nullptr, true };
 }
 
 SerialPrinter SerialPrinter::operator<<(const double v)
 {
     trick();
     std::cout << v;
-    return SerialPrinter{ .prefix = nullptr, .lend = true };
+    return SerialPrinter{ nullptr, true };
 }
 
 SerialPrinter SerialPrinter::operator<<(const std::string &s)
 {
     trick();
     std::cout << s;
-    return SerialPrinter{ .prefix = nullptr, .lend = true };
+    return SerialPrinter{ nullptr, true };
 }
 
 SerialPrinter SerialPrinter::operator<<(const std::stringstream &ss)
 {
     trick();
     std::cout << ss.str();
-    return SerialPrinter{ .prefix = nullptr, .lend = true };
+    return SerialPrinter{ nullptr, true };
 }
 
 SerialPrinter SerialPrinter::operator<<(const char c)
 {
     trick();
     std::cout << c;
-    return SerialPrinter{ .prefix = nullptr, .lend = true };
+    return SerialPrinter{ nullptr, true };
 }

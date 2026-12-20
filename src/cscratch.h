@@ -8,6 +8,10 @@
 
 #define NOT_A_SPECIAL_KEY   (-1)
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct OS_C_API {
     void (*delay)(unsigned long int sleeping_time);
     int (*kbhit)(void);
@@ -22,5 +26,9 @@ void press_any_key(void);
 
 extern const struct OS_C_API os;
 extern int special_key_flag;
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

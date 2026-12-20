@@ -17,7 +17,11 @@ void scratch::solvenonogram()
         std::cout << std::endl;
         std::cout << solution;
     }
-    catch (const std::exception &e) {
+    catch (const Nonogram::Exception &e) {
+        std::cout << e.what();
+        std::cout << "Abort...\n";
+    }
+    catch (const std::exception &) {
         std::cout << "Abort...\n";
     }
 }
@@ -38,38 +42,31 @@ Nonogram Nonogram::scanPuzzle(const char *const file_name)
     std::ifstream file{ };
     std::string line{ };
 
-    try {
-        file.open(file_name, std::ios::in);
-        if (file.bad()) {
-            throw Exception{ "***Nonogram::scanPuzzle(): cannot open the file...\n" };
-        }
-        while (std::getline(file, line)) {
-            if (line == std::string{ "rows" })
-                break;
-        }
-        while (std::getline(file, line)) {
-            if (line == std::string{ "cols" })
-                break;
-            rows.push_back(IntegerHelper::scanIntegers(line));
-        }
-        while (std::getline(file, line)) {
-            if (line == std::string{ "end" })
-                break;
-            cols.push_back(IntegerHelper::scanIntegers(line));
-        }
-        file.close();
-        return Nonogram{ .rows = rows, .cols = cols };
+    file.open(file_name, std::ios::in);
+    if (!file.is_open())
+        throw Exception{ "***Nonogram::scanPuzzle(): cannot open the file...\n" };
+    while (std::getline(file, line)) {
+        if (line == std::string{ "rows" })
+            break;
     }
-    catch (const Nonogram::Exception &e) {
-        file.close();
-        std::cout << e.what();
-        throw e;
+    while (std::getline(file, line)) {
+        if (line == std::string{ "cols" })
+            break;
+        rows.push_back(IntegerHelper::scanIntegers(line));
     }
+    while (std::getline(file, line)) {
+        if (line == std::string{ "end" })
+            break;
+        cols.push_back(IntegerHelper::scanIntegers(line));
+    }
+    file.close();
+    return Nonogram{ rows, cols };
 }
 
 bool Nonogram::isWellFormed() const
 {
     const std::size_t m = rows.size(), n = cols.size();
+    int row_total = 0, col_total = 0;
 
     if (m == 0 || n == 0)
         return false;
@@ -90,12 +87,13 @@ bool Nonogram::isWellFormed() const
                 if (rows[i][k] <= 0)
                     return false;
                 else {
+                    row_total += rows[i][k];
                     if (t == 0)
                         t = rows[i][k];
                     else
                         t += rows[i][k] + 1;
                 }
-            if (int2size_t(t) > m)
+            if (int2size_t(t) > n) // a row has n cells
                 return false;
         }
     for (std::size_t j = 0; j < n; j++)
@@ -109,15 +107,16 @@ bool Nonogram::isWellFormed() const
                 if (cols[j][k] <= 0)
                     return false;
                 else {
+                    col_total += cols[j][k];
                     if (t == 0)
                         t = cols[j][k];
                     else
                         t += cols[j][k] + 1;
                 }
-            if (int2size_t(t) > n)
+            if (int2size_t(t) > m) // a column has m cells
                 return false;
         }
-    return true;
+    return row_total == col_total; // both count every black cell
 }
 
 Nonogram::Solver Nonogram::mkSolver() const
@@ -133,36 +132,33 @@ Nonogram::Solver Nonogram::mkSolver() const
             if (this->cols[j][0] == 0)
                 cols[j] = Array<int>{ };
         }
-        return Solver{ .rows = rows, .cols = cols };
+        return Solver{ rows, cols };
     }
     else
         throw Exception{ "***Nonogram::mkSolver(): puzzle ill-formed...\n" };
 }
 
 Nonogram::Solver::Solver(const Array<Array<int>> &rows, const Array<Array<int>> &cols)
-    : m{ rows.size() }, n{ cols.size() }, rows{ rows }, cols{ cols }, row_dones{ Array<bool>(m, false) }, col_dones{ Array<bool>(n, false) }, board{ nullptr }
+    : m{ rows.size() }, n{ cols.size() }, rows{ rows }, cols{ cols }, row_dones{ Array<bool>(m, false) }, col_dones{ Array<bool>(n, false) }, board{ Array<Cell>(m * n, Cell{ INDETERMINED }) }, contradiction{ false }
 {
-    board = new Cell [m * n];
-    for (std::size_t i = 0; i < m * n; i++)
-        board[i] = INDETERMINED;
-}
-
-Nonogram::Solver::~Solver()
-{
-    clear();
+    // Cell{ INDETERMINED } passes a copy: binding the static member itself to
+    // vector's const reference would need an out-of-line definition before C++17.
 }
 
 std::string Nonogram::Solver::solve()
 {
     bool has_changed = true, all_done = true;
 
-    while (has_changed) {
+    while (has_changed && !contradiction) {
         has_changed = false;
         for (std::size_t i = 0; i < m; i++)
             has_changed |= traverseRow(i);
         for (std::size_t j = 0; j < n; j++)
             has_changed |= traverseCol(j);
     }
+
+    if (contradiction)
+        return std::string{ "the puzzle has no solution...\n" };
 
     for (std::size_t i = 0; i < m; i++)
         all_done &= row_dones[i];
@@ -199,12 +195,6 @@ std::string Nonogram::Solver::solve()
         return std::string{ "cannot solve the puzzle...\n" };
 }
 
-void Nonogram::Solver::clear()
-{
-    delete[] board;
-    board = nullptr;
-}
-
 Nonogram::Solver::Cell &Nonogram::Solver::at(const std::size_t i, const std::size_t j)
 {
     return board[i * n + j];
@@ -221,7 +211,7 @@ bool Nonogram::Solver::traverseRow(const std::size_t i)
 
         for (std::size_t j = 0; j < n; j++) {
             line[j] = WHITE;
-            result[j] = at(i, j);
+            result[j] = INDETERMINED; // ANDed with every placement that fits
         }
         for (std::size_t k = 0; k < row.size(); k++)
             ptr_list[k] = nullptr;
@@ -265,8 +255,10 @@ bool Nonogram::Solver::traverseRow(const std::size_t i)
                             *--ptr_list[t] = WHITE;
                     }
             }
+        if (result[0] == INDETERMINED) // no placement of the clue fits the cells known so far
+            contradiction = true;
         for (std::size_t j = 0; j < n; j++)
-            if (result[j] != BOTHPOSSIBLE && at(i, j) == INDETERMINED) {
+            if ((result[j] == WHITE || result[j] == BLACK) && at(i, j) == INDETERMINED) {
                 at(i, j) = result[j];
                 has_changed = true;
             }
@@ -292,7 +284,7 @@ bool Nonogram::Solver::traverseCol(const std::size_t j)
 
         for (std::size_t i = 0; i < m; i++) {
             line[i] = WHITE;
-            result[i] = at(i, j);
+            result[i] = INDETERMINED; // ANDed with every placement that fits
         }
         for (std::size_t k = 0; k < col.size(); k++)
             ptr_list[k] = nullptr;
@@ -336,8 +328,10 @@ bool Nonogram::Solver::traverseCol(const std::size_t j)
                             *--ptr_list[t] = WHITE;
                     }
             }
+        if (result[0] == INDETERMINED) // no placement of the clue fits the cells known so far
+            contradiction = true;
         for (std::size_t i = 0; i < m; i++)
-            if (result[i] != BOTHPOSSIBLE && at(i, j) == INDETERMINED) {
+            if ((result[i] == WHITE || result[i] == BLACK) && at(i, j) == INDETERMINED) {
                 at(i, j) = result[i];
                 has_changed = true;
             }

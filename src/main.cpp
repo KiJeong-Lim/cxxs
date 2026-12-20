@@ -2,6 +2,7 @@
 
 int main(void)
 {
+    scratch::main();
     return 0;
 }
 
