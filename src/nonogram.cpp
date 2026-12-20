@@ -17,7 +17,11 @@ void scratch::solvenonogram()
         std::cout << std::endl;
         std::cout << solution;
     }
-    catch (const std::exception &e) {
+    catch (const Nonogram::Exception &e) {
+        std::cout << e.what();
+        std::cout << "Abort...\n";
+    }
+    catch (const std::exception &) {
         std::cout << "Abort...\n";
     }
 }
@@ -38,38 +42,31 @@ Nonogram Nonogram::scanPuzzle(const char *const file_name)
     std::ifstream file{ };
     std::string line{ };
 
-    try {
-        file.open(file_name, std::ios::in);
-        if (file.bad()) {
-            throw Exception{ "***Nonogram::scanPuzzle(): cannot open the file...\n" };
-        }
-        while (std::getline(file, line)) {
-            if (line == std::string{ "rows" })
-                break;
-        }
-        while (std::getline(file, line)) {
-            if (line == std::string{ "cols" })
-                break;
-            rows.push_back(IntegerHelper::scanIntegers(line));
-        }
-        while (std::getline(file, line)) {
-            if (line == std::string{ "end" })
-                break;
-            cols.push_back(IntegerHelper::scanIntegers(line));
-        }
-        file.close();
-        return Nonogram{ rows, cols };
+    file.open(file_name, std::ios::in);
+    if (!file.is_open())
+        throw Exception{ "***Nonogram::scanPuzzle(): cannot open the file...\n" };
+    while (std::getline(file, line)) {
+        if (line == std::string{ "rows" })
+            break;
     }
-    catch (const Nonogram::Exception &e) {
-        file.close();
-        std::cout << e.what();
-        throw e;
+    while (std::getline(file, line)) {
+        if (line == std::string{ "cols" })
+            break;
+        rows.push_back(IntegerHelper::scanIntegers(line));
     }
+    while (std::getline(file, line)) {
+        if (line == std::string{ "end" })
+            break;
+        cols.push_back(IntegerHelper::scanIntegers(line));
+    }
+    file.close();
+    return Nonogram{ rows, cols };
 }
 
 bool Nonogram::isWellFormed() const
 {
     const std::size_t m = rows.size(), n = cols.size();
+    int row_total = 0, col_total = 0;
 
     if (m == 0 || n == 0)
         return false;
@@ -90,12 +87,13 @@ bool Nonogram::isWellFormed() const
                 if (rows[i][k] <= 0)
                     return false;
                 else {
+                    row_total += rows[i][k];
                     if (t == 0)
                         t = rows[i][k];
                     else
                         t += rows[i][k] + 1;
                 }
-            if (int2size_t(t) > m)
+            if (int2size_t(t) > n) // a row has n cells
                 return false;
         }
     for (std::size_t j = 0; j < n; j++)
@@ -109,15 +107,16 @@ bool Nonogram::isWellFormed() const
                 if (cols[j][k] <= 0)
                     return false;
                 else {
+                    col_total += cols[j][k];
                     if (t == 0)
                         t = cols[j][k];
                     else
                         t += cols[j][k] + 1;
                 }
-            if (int2size_t(t) > n)
+            if (int2size_t(t) > m) // a column has m cells
                 return false;
         }
-    return true;
+    return row_total == col_total; // both count every black cell
 }
 
 Nonogram::Solver Nonogram::mkSolver() const
