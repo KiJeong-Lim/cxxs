@@ -139,8 +139,10 @@ Nonogram::Solver Nonogram::mkSolver() const
 }
 
 Nonogram::Solver::Solver(const Array<Array<int>> &rows, const Array<Array<int>> &cols)
-    : m{ rows.size() }, n{ cols.size() }, rows{ rows }, cols{ cols }, row_dones{ Array<bool>(m, false) }, col_dones{ Array<bool>(n, false) }, board{ Array<Cell>(m * n, INDETERMINED) }, contradiction{ false }
+    : m{ rows.size() }, n{ cols.size() }, rows{ rows }, cols{ cols }, row_dones{ Array<bool>(m, false) }, col_dones{ Array<bool>(n, false) }, board{ Array<Cell>(m * n, Cell{ INDETERMINED }) }, contradiction{ false }
 {
+    // Cell{ INDETERMINED } passes a copy: binding the static member itself to
+    // vector's const reference would need an out-of-line definition before C++17.
 }
 
 std::string Nonogram::Solver::solve()
