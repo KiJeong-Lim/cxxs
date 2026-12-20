@@ -92,14 +92,12 @@ public:
         const Array<Array<int>> cols;
         Array<bool> row_dones;
         Array<bool> col_dones;
-        Cell *board;
+        Array<Cell> board;
+        bool contradiction;
     public:
         Solver(const Array<Array<int>> &rows, const Array<Array<int>> &cols);
         Solver() = delete;
-        ~Solver();
-        Solver(const Solver &rhs) = default;
         String solve(void);
-        void clear(void);
     private:
         Cell &at(std::size_t i, std::size_t j);
         bool traverseRow(std::size_t i);

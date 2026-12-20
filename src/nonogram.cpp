@@ -139,29 +139,24 @@ Nonogram::Solver Nonogram::mkSolver() const
 }
 
 Nonogram::Solver::Solver(const Array<Array<int>> &rows, const Array<Array<int>> &cols)
-    : m{ rows.size() }, n{ cols.size() }, rows{ rows }, cols{ cols }, row_dones{ Array<bool>(m, false) }, col_dones{ Array<bool>(n, false) }, board{ nullptr }
+    : m{ rows.size() }, n{ cols.size() }, rows{ rows }, cols{ cols }, row_dones{ Array<bool>(m, false) }, col_dones{ Array<bool>(n, false) }, board{ Array<Cell>(m * n, INDETERMINED) }, contradiction{ false }
 {
-    board = new Cell [m * n];
-    for (std::size_t i = 0; i < m * n; i++)
-        board[i] = INDETERMINED;
-}
-
-Nonogram::Solver::~Solver()
-{
-    clear();
 }
 
 std::string Nonogram::Solver::solve()
 {
     bool has_changed = true, all_done = true;
 
-    while (has_changed) {
+    while (has_changed && !contradiction) {
         has_changed = false;
         for (std::size_t i = 0; i < m; i++)
             has_changed |= traverseRow(i);
         for (std::size_t j = 0; j < n; j++)
             has_changed |= traverseCol(j);
     }
+
+    if (contradiction)
+        return std::string{ "the puzzle has no solution...\n" };
 
     for (std::size_t i = 0; i < m; i++)
         all_done &= row_dones[i];
@@ -198,12 +193,6 @@ std::string Nonogram::Solver::solve()
         return std::string{ "cannot solve the puzzle...\n" };
 }
 
-void Nonogram::Solver::clear()
-{
-    delete[] board;
-    board = nullptr;
-}
-
 Nonogram::Solver::Cell &Nonogram::Solver::at(const std::size_t i, const std::size_t j)
 {
     return board[i * n + j];
@@ -220,7 +209,7 @@ bool Nonogram::Solver::traverseRow(const std::size_t i)
 
         for (std::size_t j = 0; j < n; j++) {
             line[j] = WHITE;
-            result[j] = at(i, j);
+            result[j] = INDETERMINED; // ANDed with every placement that fits
         }
         for (std::size_t k = 0; k < row.size(); k++)
             ptr_list[k] = nullptr;
@@ -264,8 +253,10 @@ bool Nonogram::Solver::traverseRow(const std::size_t i)
                             *--ptr_list[t] = WHITE;
                     }
             }
+        if (result[0] == INDETERMINED) // no placement of the clue fits the cells known so far
+            contradiction = true;
         for (std::size_t j = 0; j < n; j++)
-            if (result[j] != BOTHPOSSIBLE && at(i, j) == INDETERMINED) {
+            if ((result[j] == WHITE || result[j] == BLACK) && at(i, j) == INDETERMINED) {
                 at(i, j) = result[j];
                 has_changed = true;
             }
@@ -291,7 +282,7 @@ bool Nonogram::Solver::traverseCol(const std::size_t j)
 
         for (std::size_t i = 0; i < m; i++) {
             line[i] = WHITE;
-            result[i] = at(i, j);
+            result[i] = INDETERMINED; // ANDed with every placement that fits
         }
         for (std::size_t k = 0; k < col.size(); k++)
             ptr_list[k] = nullptr;
@@ -335,8 +326,10 @@ bool Nonogram::Solver::traverseCol(const std::size_t j)
                             *--ptr_list[t] = WHITE;
                     }
             }
+        if (result[0] == INDETERMINED) // no placement of the clue fits the cells known so far
+            contradiction = true;
         for (std::size_t i = 0; i < m; i++)
-            if (result[i] != BOTHPOSSIBLE && at(i, j) == INDETERMINED) {
+            if ((result[i] == WHITE || result[i] == BLACK) && at(i, j) == INDETERMINED) {
                 at(i, j) = result[i];
                 has_changed = true;
             }
