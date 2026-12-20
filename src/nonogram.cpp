@@ -58,7 +58,7 @@ Nonogram Nonogram::scanPuzzle(const char *const file_name)
             cols.push_back(IntegerHelper::scanIntegers(line));
         }
         file.close();
-        return Nonogram{ .rows = rows, .cols = cols };
+        return Nonogram{ rows, cols };
     }
     catch (const Nonogram::Exception &e) {
         file.close();
@@ -133,7 +133,7 @@ Nonogram::Solver Nonogram::mkSolver() const
             if (this->cols[j][0] == 0)
                 cols[j] = Array<int>{ };
         }
-        return Solver{ .rows = rows, .cols = cols };
+        return Solver{ rows, cols };
     }
     else
         throw Exception{ "***Nonogram::mkSolver(): puzzle ill-formed...\n" };

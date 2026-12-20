@@ -33,7 +33,7 @@ Nat len(const Array<ELEM> &vec)
 }
 
 template<typename ELEM, Nat SIZE>
-constexpr Nat len(const ELEM (&ary)[SIZE]) noexcept
+constexpr Nat len(const ELEM (&)[SIZE]) noexcept
 {
     return SIZE;
 }

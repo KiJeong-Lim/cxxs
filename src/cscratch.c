@@ -3,6 +3,7 @@
 #include <conio.h>
 #include "cscratch.h"
 
+static void delay_ms(unsigned long int ms);
 static long long int longlongint_time(void);
 static void clear_console(void);
 static int smart_getch(void);
@@ -10,16 +11,21 @@ static int smart_getch(void);
 int special_key_flag = NOT_A_SPECIAL_KEY;
 
 const struct OS_C_API os = {
-    .delay = Sleep,
+    .delay = delay_ms,
     .kbhit = _kbhit,
     .getch = smart_getch,
     .itime = longlongint_time,
     .clear = clear_console,
 };
 
-time_t longlongint_time()
+void delay_ms(unsigned long int ms)
 {
-    return time(NULL);
+    Sleep(ms);
+}
+
+long long int longlongint_time()
+{
+    return (long long int)time(NULL);
 }
 
 void clear_console()
