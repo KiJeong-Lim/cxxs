@@ -117,6 +117,7 @@ namespace test
 {
     void io(void);
     void serialprinter(void);
+    void lcd(void); // in io.cpp; the printer itself is in pprinters.hpp
 }
 
 #endif

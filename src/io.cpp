@@ -1,4 +1,5 @@
 #include "io.hpp"
+#include "pprinters.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -124,6 +125,78 @@ void test::serialprinter()
 {
     scratch::sout << "hello" << ' ' << 1234 << ' ' << 3.141592;
     scratch::sout << "world" << ' ' << 5678 << ' ' << 2.718281;
+}
+
+namespace
+{
+    // MeCapstone's screen while charging: each cell's voltage and charge, then the current.
+    void showCharging(LcdScreen &screen, const double (&volts)[2], const double (&charge)[2], const double current)
+    {
+        LcdPrinter lcd{ screen };
+
+        for (int i = 0; i < 2; i++) {
+            lcd.print("B");
+            lcd.print(i + 1);
+            lcd.print("=");
+            lcd.println(volts[i]);
+            lcd.print(" ");
+            lcd.print(charge[i]);
+            lcd.println("%");
+        }
+        lcd.print("I=");
+        lcd.println(current, 3);
+    }
+
+    void drawLcd(const ConsoleLcd &lcd, unsigned long int &sent)
+    {
+        const unsigned long int now = lcd.sent() - sent;
+
+        lcd.draw();
+        scratch::sout << "(" << now << (now == 1 ? " character" : " characters") << " sent to the display)";
+        sent = lcd.sent();
+    }
+}
+
+// MeCapstone's screens on LCDs drawn on the console.
+void test::lcd()
+{
+    ConsoleLcd small{ 16, 2 }, large{ 20, 4 };
+    LcdScreen screen{ small, 2, 1000 }, wide{ large, 2, 1000 };
+    double volts[2] = { 3.81, 3.79 };
+    const double charge[2] = { 75.0, 100.0 };
+    unsigned long int sent = 0, sent_large = 0;
+
+    scratch::sout << "A 16x2 LCD in two sections a row, as in MeCapstone:";
+    {
+        LcdPrinter lcd{ screen };
+        lcd.println("> SYSTEM");
+        lcd.println(" ONLINE");
+        lcd.println("VERSION");
+        lcd.print("= ");
+        lcd.println(2.0);
+    }
+    drawLcd(small, sent);
+    scratch::sout << "A message too long for a section wraps at spaces:";
+    {
+        LcdPrinter lcd{ screen };
+        lcd.println("ALL CELLS ARE RECOGNIZED");
+    }
+    drawLcd(small, sent);
+    scratch::sout << "Five items need three rows, so they come in pages, a second each.";
+    scratch::sout << "-12.3456, printed with 3 decimals, keeps 2 to fit in its section:";
+    for (int frame = 0; frame < 3; frame++) {
+        if (frame > 0)
+            os.delay(1000);
+        showCharging(screen, volts, charge, -12.3456);
+        drawLcd(small, sent);
+    }
+    scratch::sout << "B1 goes from 3.81 to 3.82 within the second: one cell changes.";
+    volts[0] = 3.82;
+    showCharging(screen, volts, charge, -12.3456);
+    drawLcd(small, sent);
+    scratch::sout << "The same screen on a 20x4 LCD: one page, every decimal.";
+    showCharging(wide, volts, charge, -12.3456);
+    drawLcd(large, sent_large);
 }
 
 KeyReader::KeyReader(const int style)

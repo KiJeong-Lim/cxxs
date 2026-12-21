@@ -14,6 +14,7 @@ Dev-C++ `-std=c++17 -O3`
 #3 Solve nonogram (fast mode)
 #4 Try the console line editor
 #5 Solve sudoku
+#6 Try the LCD printer
 
 Enter the number of the menu: 1
 Enter the file name of the Nonogram puzzle: ../etc/nonogrampuzzle1.txt
@@ -114,6 +115,7 @@ Puzzles drawn as pictures rarely need many guesses: 300 random picture-like puzz
 #3 Solve nonogram (fast mode)
 #4 Try the console line editor
 #5 Solve sudoku
+#6 Try the LCD printer
 
 Enter the number of the menu: 2
 Enter the file name of the 15-puzzle: ../etc/fifteenpuzzle1.txt
@@ -150,6 +152,7 @@ Each run builds the three tables first, which takes about a second and 25 MB of 
 #3 Solve nonogram (fast mode)
 #4 Try the console line editor
 #5 Solve sudoku
+#6 Try the LCD printer
 
 Enter the number of the menu: 5
 Enter the file name of the sudoku: ../etc/sudoku2.txt
@@ -190,6 +193,98 @@ The solver first fills in what the rules force: a cell with one digit left (a na
 The solver is in `src/sudoku.cpp`; a Dev-C++ project needs that file added to build.
 
 A puzzle takes well under a millisecond: more than 7000 random puzzles, from 8 to 51 clues, with and without a solution, took at most 0.8 ms each. The slowest case known here is a puzzle whose 17 clues leave the bottom two rows empty: it has many solutions, but the search needs about 650,000 guesses, 0.4 seconds, to find the first one.
+
+## LCD printer
+
+`src/pprinters.hpp` lays text out on a character display, such as the 16x2 I2C LCD of [MeCapstone](https://github.com/KiJeong-Lim/MeCapstone), whose `LcdPrinter` it comes from. As there, `print()` adds to an item, `println()` ends it, each item starts in the next section of the screen, and the frame goes to the display when the printer is destroyed. Menu `#6` draws MeCapstone's screens on LCDs made of text:
+
+```
+Enter the number of the menu: 6
+sout> A 16x2 LCD in two sections a row, as in MeCapstone:
++----------------+
+|> SYSTEM ONLINE |
+|VERSION = 2.00  |
++----------------+
+sout> (32 characters sent to the display)
+sout> A message too long for a section wraps at spaces:
++----------------+
+|ALL CELLS ARE   |
+|RECOGNIZED      |
++----------------+
+sout> (28 characters sent to the display)
+sout> Five items need three rows, so they come in pages, a second each.
+sout> -12.3456, printed with 3 decimals, keeps 2 to fit in its section:
++----------------+
+|B1=3.81  75.00% |
+|B2=3.79  100.00%|
++----------------+
+sout> (31 characters sent to the display)
++----------------+
+|I=-12.35        |
+|                |
++----------------+
+sout> (28 characters sent to the display)
++----------------+
+|B1=3.81  75.00% |
+|B2=3.79  100.00%|
++----------------+
+sout> (28 characters sent to the display)
+sout> B1 goes from 3.81 to 3.82 within the second: one cell changes.
++----------------+
+|B1=3.82  75.00% |
+|B2=3.79  100.00%|
++----------------+
+sout> (1 character sent to the display)
+sout> The same screen on a 20x4 LCD: one page, every decimal.
++--------------------+
+|B1=3.82    75.00%   |
+|B2=3.79    100.00%  |
+|I=-12.346           |
+|                    |
++--------------------+
+sout> (80 characters sent to the display)
+
+Press any key...
+```
+
+Where MeCapstone's version had its layout fixed at compile time and cut what did not fit, this one adapts:
+
+- The sections come from the display at run time: any width and height, and any number of sections in a row (16 columns in 2 sections are 8 + 8; 20 columns in 3 are 6 + 7 + 7).
+- An item too long for its section takes the next sections of the row. One too long for the rest of the row starts a row of its own, and wraps at spaces (`"ALL CELLS ARE RECOGNIZED"` no longer has to be cut by hand into `"ALL CELL"`, `"S ARE RE"`, `"COGNIZED"`).
+- A number never loses digits: it gives up decimals until it fits its section, and if even that is not enough, it keeps every decimal and takes more sections.
+- What does not fit on the screen comes in pages. A page stays up for a while (2 seconds unless set otherwise); after that, each new frame shows the next page.
+- Only the cells that changed are sent, and the display is never cleared, so it does not flicker, and a slow I2C LCD gets as few bytes as possible.
+
+On a board, connect the display by implementing `CharDisplay`. With the LiquidCrystal_I2C library MeCapstone used:
+
+```cpp
+class I2cLcd : public CharDisplay {
+    LiquidCrystal_I2C &lcd;
+public:
+    explicit I2cLcd(LiquidCrystal_I2C &lcd) : lcd(lcd) { }
+    int columns() const override { return 16; }
+    int rows() const override { return 2; }
+    void put(int row, int column, const char *text, int size) override
+    {
+        lcd.setCursor(column, row);
+        for (int i = 0; i < size; i++)
+            lcd.write(text[i]);
+    }
+};
+
+I2cLcd display{ lcd };
+LcdScreen screen{ display };   // 2 sections a row, 2 seconds a page
+
+void showCharging()
+{
+    LcdPrinter lcd{ screen };
+    lcd.print("B1=");
+    lcd.println(cellV[0]);     // "B1=3.80"
+    // ...
+}
+```
+
+The printer is all in the header and needs nothing but `os.millis()` from the hardware layer (`ConsoleLcd`, the display of menu `#6`, also uses `os.write()`). It uses no heap and only C headers, and builds with avr-gcc for an Arduino Uno. Its buffers are sized for displays up to 40x4 and frames of 8 rows; for a 16x2 LCD on a Uno, define `LCD_MAX_COLUMNS=16`, `LCD_MAX_ROWS=2` and `LCD_MAX_LINES=4` (in every file that includes it): an `LcdPrinter` then takes 147 bytes of stack and an `LcdScreen` 53 bytes.
 
 ## Console IO
 
@@ -238,4 +333,4 @@ The board backend ends lines with `"\r\n"` and pauses 5 ms after each `SerialPri
 
 ### Tests and other builds
 
-`make test` builds and runs the host tests: `tests/io_test` checks key decoding, the editor against a model over thousands of random editing sessions, what it leaves on the screen, and `SerialPrinter`, all on a scripted console; `tests/board_test` runs the board backend with scripted board functions; `tests/puzzle_test` checks what the puzzle readers accept and the message for each mistake, the file name prompt, and the nonogram and sudoku verdicts, comparing the nonogram search with a brute-force count of the solutions of 4000 small random puzzles and the sudoku search with plain backtracking on 1500 random puzzles. `make` builds the whole program for a Linux or macOS terminal as `build/cxxs`.
+`make test` builds and runs the host tests: `tests/io_test` checks key decoding, the editor against a model over thousands of random editing sessions, what it leaves on the screen, and `SerialPrinter`, all on a scripted console; `tests/lcd_test` checks the LCD printer's layout, numbers, pages and the cells it sends, on a recording display; `tests/board_test` runs the board backend with scripted board functions, the LCD printer included; `tests/puzzle_test` checks what the puzzle readers accept and the message for each mistake, the file name prompt, and the nonogram and sudoku verdicts, comparing the nonogram search with a brute-force count of the solutions of 4000 small random puzzles and the sudoku search with plain backtracking on 1500 random puzzles. `make` builds the whole program for a Linux or macOS terminal as `build/cxxs`.
