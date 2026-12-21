@@ -37,6 +37,7 @@ void scratch::main()
     std::cout << "#3 Solve nonogram (fast mode)\n";
     std::cout << "#4 Try the console line editor\n";
     std::cout << "#5 Solve sudoku\n";
+    std::cout << "#6 Try the LCD printer\n";
     std::cout << "\n";
     std::cout << "Enter the number of the menu: ";
     std::cout.flush();
@@ -57,6 +58,9 @@ void scratch::main()
             break;
         case 5:
             scratch::sudoku();
+            break;
+        case 6:
+            test::lcd();
             break;
         default:
             std::cout << "No menu selected...\n";
