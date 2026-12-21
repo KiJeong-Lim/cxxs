@@ -1,21 +1,64 @@
+#include "cscratch.h"
+
+/* ---- Shared helpers: only use `os`, so they work with every backend. ---- */
+
+size_t int2size_t(int n)
+{
+    return n > 0 ? (size_t)n : 0;
+}
+
+int utf8_char_size(int lead_byte)
+{
+    if (lead_byte >= 0xC2 && lead_byte <= 0xDF)
+        return 2;
+    if (lead_byte >= 0xE0 && lead_byte <= 0xEF)
+        return 3;
+    if (lead_byte >= 0xF0 && lead_byte <= 0xF4)
+        return 4;
+    return 1;
+}
+
+void print_and_wait(const char *const msg)
+{
+    os.write(msg, strlen(msg));
+    os.write(os.newline, strlen(os.newline));
+    os.getch();
+    while (os.kbhit()) /* the rest of a multi-byte key, such as an arrow */
+        os.getch();
+}
+
+void press_any_key()
+{
+    print_and_wait("Press any key...");
+}
+
+/* ---- Windows console backend (conio) ---- */
+
+#if defined(_WIN32) && !defined(SCRATCH_BOARD) && !defined(SCRATCH_FAKE_OS)
+
 #include <time.h>
 #include <windows.h>
 #include <conio.h>
-#include "cscratch.h"
 
 static void delay_ms(unsigned long int ms);
 static long long int longlongint_time(void);
 static void clear_console(void);
-static int smart_getch(void);
-
-int special_key_flag = NOT_A_SPECIAL_KEY;
+static void write_stdout(const char *bytes, size_t count);
+static unsigned long int tick_ms(void);
+static int console_char_size(int lead_byte);
 
 const struct OS_C_API os = {
     .delay = delay_ms,
     .kbhit = _kbhit,
-    .getch = smart_getch,
+    .getch = _getch,
     .itime = longlongint_time,
     .clear = clear_console,
+    .write = write_stdout,
+    .millis = tick_ms,
+    .char_size = console_char_size,
+    .keys = OS_KEYS_CONIO,
+    .newline = "\n",
+    .line_delay_ms = 0,
 };
 
 void delay_ms(unsigned long int ms)
@@ -33,40 +76,22 @@ void clear_console()
     system("cls");
 }
 
-size_t int2size_t(int n)
+void write_stdout(const char *const bytes, const size_t count)
 {
-    if (n > 0) {
-        size_t result = 0;
-        while (--n >= 0)
-            result++;
-        return result;
-    }
-    else
-        return 0;
+    fwrite(bytes, 1, count, stdout);
+    fflush(stdout);
 }
 
-int smart_getch()
+unsigned long int tick_ms()
 {
-    const int ch = _getch();
-    switch (ch) {
-    case 0x00:
-    case 0xE0:
-        special_key_flag = ch;
-        return _getch();
-    default:
-        special_key_flag = NOT_A_SPECIAL_KEY;
-        return ch;
-    }
+    return (unsigned long int)GetTickCount();
 }
 
-void print_and_wait(const char *const msg)
+/* Characters arrive in the console's code page; in a double-byte code page such as
+ * 949 (Korean), a lead byte is followed by one more byte. */
+int console_char_size(int lead_byte)
 {
-    printf("%s\n", msg);
-    os.getch();
+    return IsDBCSLeadByteEx(GetConsoleCP(), (BYTE)lead_byte) ? 2 : 1;
 }
 
-void press_any_key()
-{
-    print_and_wait("Press any key...");
-}
-
+#endif

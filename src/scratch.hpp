@@ -12,11 +12,10 @@
 #include <vector>
 
 #include "cscratch.h"
+#include "io.hpp"
 
 template<typename ELEM>
 using Array = std::vector<ELEM>;
-
-using String = std::string;
 
 using Nat = std::size_t;
 
@@ -42,26 +41,6 @@ class IntegerHelper {
 public:
     static Array<int> scanIntegers(const String &str);
     static String showIntegers(const Array<int> &nums);
-};
-
-class IO {
-    char buffer[64];
-    int cursor;
-    int theend;
-    char *result;
-    void (*prompt)(const char *msg);
-public:
-    IO() = default;
-    IO(const IO &other) = delete;
-    ~IO() = default;
-    void setPrompt(void (*prompt)(const char *msg));
-    bool runPrompt(void);
-    static int getc(void);
-private:
-    bool takech(int ch);
-    void print(void) const;
-    void clear(void);
-    void sync(char *&msg) const;
 };
 
 class Nonogram {
@@ -153,33 +132,8 @@ public:
     static FifteenPuzzle scanPuzzle(const char *file_name);
 };
 
-class SerialPrinter {
-    typedef unsigned char byte;
-    const char *const msg_prefix;
-    bool mknewline;
-public:
-    SerialPrinter() = delete;
-    SerialPrinter(const SerialPrinter &other) = delete;
-    ~SerialPrinter();
-    SerialPrinter(SerialPrinter &&other);
-    SerialPrinter(const char *prefix);
-    SerialPrinter operator<<(bool b);
-    SerialPrinter operator<<(byte x);
-    SerialPrinter operator<<(int n);
-    SerialPrinter operator<<(const char *s);
-    SerialPrinter operator<<(char c);
-    SerialPrinter operator<<(double v);
-    SerialPrinter operator<<(const String &s);
-    SerialPrinter operator<<(const std::stringstream &ss);
-private:
-    SerialPrinter(const char *prefix, bool lend);
-    void trick();
-};
-
 namespace scratch
 {
-    extern SerialPrinter sout;
-    extern SerialPrinter serr;
     void solvenonogram(Nonogram::Solver::Mode mode = Nonogram::Solver::Mode::classic);
     void fifteenpuzzle(void);
     void main(void);
@@ -187,9 +141,7 @@ namespace scratch
 
 namespace test
 {
-    void io(void);
     void heap(void);
-    void serialprinter(void);
     void foo(void);
 }
 
