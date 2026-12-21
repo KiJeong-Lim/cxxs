@@ -129,11 +129,13 @@ void test::serialprinter()
 
 namespace
 {
-    // MeCapstone's screen while charging: each cell's voltage and charge, then the current.
-    void showCharging(LcdScreen &screen, const double (&volts)[2], const double (&charge)[2], const double current)
-    {
-        LcdPrinter lcd{ screen };
+    typedef ConsoleLcd<16, 2> SmallLcd;
+    typedef ConsoleLcd<20, 4> LargeLcd;
 
+    // MeCapstone's screen while charging: each cell's voltage and charge, then the current.
+    // Written once for every display: an LcdPrinter of any display is an LcdPrinterBase.
+    void printCharging(LcdPrinterBase &lcd, const double (&volts)[2], const double (&charge)[2], const double current)
+    {
         for (int i = 0; i < 2; i++) {
             lcd.print("B");
             lcd.print(i + 1);
@@ -147,7 +149,16 @@ namespace
         lcd.println(current, 3);
     }
 
-    void drawLcd(const ConsoleLcd &lcd, unsigned long int &sent)
+    template <typename Display>
+    void showCharging(LcdScreen<Display> &screen, const double (&volts)[2], const double (&charge)[2], const double current)
+    {
+        LcdPrinter<Display> lcd{ screen };
+
+        printCharging(lcd, volts, charge, current);
+    }
+
+    template <typename Display>
+    void drawLcd(const Display &lcd, unsigned long int &sent)
     {
         const unsigned long int now = lcd.sent() - sent;
 
@@ -160,15 +171,17 @@ namespace
 // MeCapstone's screens on LCDs drawn on the console.
 void test::lcd()
 {
-    ConsoleLcd small{ 16, 2 }, large{ 20, 4 };
-    LcdScreen screen{ small, 2, 1000 }, wide{ large, 2, 1000 };
+    SmallLcd small{ };
+    LargeLcd large{ };
+    LcdScreen<SmallLcd> screen{ small, 2, 1000 };
+    LcdScreen<LargeLcd> wide{ large, 2, 1000 };
     double volts[2] = { 3.81, 3.79 };
     const double charge[2] = { 75.0, 100.0 };
     unsigned long int sent = 0, sent_large = 0;
 
     scratch::sout << "A 16x2 LCD in two sections a row, as in MeCapstone:";
     {
-        LcdPrinter lcd{ screen };
+        LcdPrinter<SmallLcd> lcd{ screen };
         lcd.println("> SYSTEM");
         lcd.println(" ONLINE");
         lcd.println("VERSION");
@@ -178,7 +191,7 @@ void test::lcd()
     drawLcd(small, sent);
     scratch::sout << "A message too long for a section wraps at spaces:";
     {
-        LcdPrinter lcd{ screen };
+        LcdPrinter<SmallLcd> lcd{ screen };
         lcd.println("ALL CELLS ARE RECOGNIZED");
     }
     drawLcd(small, sent);

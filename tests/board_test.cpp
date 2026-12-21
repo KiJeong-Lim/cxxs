@@ -75,11 +75,12 @@ int main()
 
     // The LCD printer on the board: pages turn on board_millis(), and ConsoleLcd draws
     // on the board console.
-    ConsoleLcd display{ 16, 2 };
-    LcdScreen screen{ display, 2, 1000 };
+    typedef ConsoleLcd<16, 2> Lcd1602;
+    Lcd1602 display{ };
+    LcdScreen<Lcd1602> screen{ display, 2, 1000 };
     for (int frame = 0; frame < 2; frame++) {
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.println("B1=3.80");
             lcd.println(" 75.00%");
             lcd.println("B2=3.79");

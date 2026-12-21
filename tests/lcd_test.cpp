@@ -38,32 +38,24 @@ namespace
         check(got == expected, what + "\n  expected: [" + expected + "]\n  got:      [" + got + "]");
     }
 
-    class RecordingDisplay : public CharDisplay {
+    template <int Columns, int Rows>
+    class RecordingDisplay {
     public:
-        int width;
-        int height;
+        enum : int { COLUMNS = Columns, ROWS = Rows };
         std::vector<std::string> cells;
         int puts;
         int chars;
         bool outside;
 
-        RecordingDisplay(const int width, const int height)
-            : width{ width }, height{ height }, cells(static_cast<std::size_t>(height), std::string(static_cast<std::size_t>(width), '?')), puts{ 0 }, chars{ 0 }, outside{ false }
+        RecordingDisplay()
+            : cells(static_cast<std::size_t>(ROWS), std::string(static_cast<std::size_t>(COLUMNS), '?')), puts{ 0 }, chars{ 0 }, outside{ false }
         {
         }
-        int columns() const override
-        {
-            return width;
-        }
-        int rows() const override
-        {
-            return height;
-        }
-        void put(const int row, const int column, const char *const text, const int size) override
+        void put(const int row, const int column, const char *const text, const int size)
         {
             puts++;
             chars += size;
-            if (row < 0 || row >= height || column < 0 || size < 1 || column + size > width) {
+            if (row < 0 || row >= ROWS || column < 0 || size < 1 || column + size > COLUMNS) {
                 outside = true;
                 return;
             }
@@ -82,10 +74,12 @@ namespace
         }
     };
 
+    typedef RecordingDisplay<16, 2> Lcd1602;
+
     std::string fixed(const double v, const int decimals)
     {
         char out[64];
-        return std::string(out, static_cast<std::size_t>(LcdPrinter::formatFixed(out, v, decimals)));
+        return std::string(out, static_cast<std::size_t>(LcdFormat::fixed(out, v, decimals)));
     }
 
     std::string integer(const long long int n, const int base)
@@ -93,7 +87,7 @@ namespace
         char out[80];
         const bool negative = n < 0;
         const unsigned long long int magnitude = negative ? 0ULL - static_cast<unsigned long long int>(n) : static_cast<unsigned long long int>(n);
-        return std::string(out, static_cast<std::size_t>(LcdPrinter::formatInteger(out, negative, magnitude, base)));
+        return std::string(out, static_cast<std::size_t>(LcdFormat::integer(out, negative, magnitude, base)));
     }
 
     void testFormats()
@@ -119,28 +113,80 @@ namespace
         checkEqual(integer(42, 1), "?", "base 1 is not a base");
         checkEqual(integer(42, 17), "?", "nor is 17");
         char out[80];
-        checkEqual(std::string(out, static_cast<std::size_t>(LcdPrinter::formatInteger(out, false, ULLONG_MAX, 2))), std::string(64, '1'), "64 binary digits");
+        checkEqual(std::string(out, static_cast<std::size_t>(LcdFormat::integer(out, false, ULLONG_MAX, 2))), std::string(64, '1'), "64 binary digits");
+    }
+
+    struct NoPut {
+        enum : int { COLUMNS = 16, ROWS = 2 };
+    };
+
+    struct NoSize {
+        void put(int, int, const char *, int)
+        {
+        }
+    };
+
+    struct WrongPut {
+        enum : int { COLUMNS = 16, ROWS = 2 };
+        void put(const char *)
+        {
+        }
+    };
+
+    struct StaticSize { // sizes as static constexpr members, as an Arduino sketch would write them
+        static constexpr int COLUMNS = 16, ROWS = 2;
+        int puts;
+        void put(int, int, const char *, int)
+        {
+            puts++;
+        }
+    };
+
+    void testDisplayCheck()
+    {
+        check(LcdDisplayCheck<Lcd1602>::OK, "a display with enum sizes and put()");
+        check(LcdDisplayCheck<StaticSize>::OK, "a display with static constexpr sizes");
+        check(LcdDisplayCheck<ConsoleLcd<8, 1>>::OK, "ConsoleLcd is a display");
+        check(!LcdDisplayCheck<NoPut>::OK, "no put(): not a display");
+        check(!LcdDisplayCheck<NoSize>::OK, "no COLUMNS and ROWS: not a display");
+        check(!LcdDisplayCheck<WrongPut>::OK, "a put() with other arguments: not a display");
+        check(!LcdDisplayCheck<int>::OK, "int is not a display");
+        check(LcdDisplaySize<StaticSize>::COLUMNS == 16 && LcdDisplaySize<StaticSize>::ROWS == 2, "a display's size");
+        check(LcdDisplaySize<NoPut>::COLUMNS == 1 && LcdDisplaySize<NoPut>::ROWS == 1, "1 x 1 for a type that is not a display, so only the static_assert speaks");
+
+        StaticSize display{ 0 };
+        LcdScreen<StaticSize> screen{ display };
+        {
+            LcdPrinter<StaticSize> lcd{ screen };
+            lcd.println("HELLO");
+        }
+        check(display.puts == 2, "a display with static constexpr sizes gets the frame, a row at a time");
     }
 
     void testSections()
     {
-        RecordingDisplay d16{ 16, 2 }, d20{ 20, 4 }, d3{ 3, 1 }, huge{ 100, 9 };
-        const LcdScreen two{ d16, 2 }, three{ d20, 3 }, many{ d3, 8 }, none{ d16, 0 }, clamped{ huge, 2 };
+        Lcd1602 d16{ };
+        RecordingDisplay<20, 4> d20{ };
+        RecordingDisplay<3, 1> d3{ };
+        const LcdScreen<Lcd1602> two{ d16, 2 }, none{ d16, 0 };
+        const LcdScreen<RecordingDisplay<20, 4>> three{ d20, 3 };
+        const LcdScreen<RecordingDisplay<3, 1>> many{ d3, 8 };
 
         check(two.sectionStart(0) == 0 && two.sectionStart(1) == 8 && two.sectionStart(2) == 16, "16 columns in 2 sections: 8 + 8");
         check(three.sectionStart(1) == 6 && three.sectionStart(2) == 13 && three.sectionStart(3) == 20, "20 columns in 3 sections: 6 + 7 + 7");
         check(many.sections() == 3, "no more sections than columns");
         check(none.sections() == 1, "at least one section");
-        check(clamped.columns() == LcdScreen::MAX_COLUMNS && clamped.rows() == LcdScreen::MAX_ROWS, "a display larger than the limits is used up to them");
+        check(sizeof(LcdScreen<Lcd1602>) < sizeof(LcdScreen<RecordingDisplay<20, 4>>), "a screen's buffer has its display's size");
+        check(sizeof(LcdPrinter<Lcd1602, 4>) < sizeof(LcdPrinter<Lcd1602, 8>), "a printer's buffer has LINES rows");
     }
 
     void testLayout()
     {
-        RecordingDisplay d{ 16, 2 };
-        LcdScreen screen{ d, 2 };
+        Lcd1602 d{ };
+        LcdScreen<Lcd1602> screen{ d, 2 };
 
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.println("> SYSTEM");
             lcd.println(" ONLINE");
             lcd.println("VERSION");
@@ -150,42 +196,42 @@ namespace
         checkEqual(d.screen(), "> SYSTEM ONLINE /VERSION = 2.00  ", "MeCapstone's greeting, one item a section");
         check(d.puts == 2 && d.chars == 32, "the first frame writes every cell, a row at a time");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.println("ALL CELLS ARE RECOGNIZED");
         }
         checkEqual(d.screen(), "ALL CELLS ARE   /RECOGNIZED      ", "a long item wraps at spaces");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.println("ABCDEFGHIJ");
             lcd.println("x");
             lcd.println("y");
         }
         checkEqual(d.screen(), "ABCDEFGHIJ      /x       y       ", "an item wider than its section takes the next one");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.println("a");
             lcd.println("0123456789");
         }
         checkEqual(d.screen(), "a               /0123456789      ", "one that does not fit in the rest of the row starts the next row");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.println("ABCDEFGHIJKLMNOPQRSTU");
         }
         checkEqual(d.screen(), "ABCDEFGHIJKLMNOP/QRSTU           ", "a word wider than the row breaks at its edge");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.println("x");
             lcd.newline();
             lcd.println("y\nz");
         }
         checkEqual(d.screen(), "x               /y       z       ", "newline() leaves a section blank; '\\n' ends an item");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.print("left over");
         }
         checkEqual(d.screen(), "left over       /                ", "the destructor ends the last item");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.print(static_cast<const char *>(nullptr));
             lcd.print('\x01');
         }
@@ -193,13 +239,42 @@ namespace
         check(!d.outside, "nothing written outside the display");
     }
 
-    void testNumbers()
+    // Written once, for every display: an LcdPrinter of any display is an LcdPrinterBase.
+    void printStatus(LcdPrinterBase &lcd, const double volts)
     {
-        RecordingDisplay d{ 16, 2 };
-        LcdScreen screen{ d, 2 };
+        lcd.print("B1=");
+        lcd.println(volts);
+        lcd.println("OK");
+        lcd.print("I=");
+        lcd.println(-12.3456, 3);
+    }
+
+    void testSharedPrinting()
+    {
+        Lcd1602 small{ };
+        RecordingDisplay<20, 4> large{ };
+        LcdScreen<Lcd1602> small_screen{ small, 2 };
+        LcdScreen<RecordingDisplay<20, 4>> large_screen{ large, 2 };
 
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ small_screen };
+            printStatus(lcd, 3.8);
+        }
+        {
+            LcdPrinter<RecordingDisplay<20, 4>> lcd{ large_screen };
+            printStatus(lcd, 3.8);
+        }
+        checkEqual(small.screen(), "B1=3.80 OK      /I=-12.35        ", "code that takes an LcdPrinterBase & prints on a 16x2 LCD");
+        checkEqual(large.screen(), "B1=3.80   OK        /I=-12.346           /                    /                    ", "and the same code on a 20x4 LCD");
+    }
+
+    void testNumbers()
+    {
+        Lcd1602 d{ };
+        LcdScreen<Lcd1602> screen{ d, 2 };
+
+        {
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.print("I=");
             lcd.println(-12.3456, 3);  // 9 characters: 2 decimals fit the 8 of a section
             lcd.print("V=");
@@ -207,7 +282,7 @@ namespace
         }
         checkEqual(d.screen(), "I=-12.35V=3.8125/                ", "a number gives up decimals to fit its section");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.print("SOC ");
             lcd.print(100.0);
             lcd.println("%");          // "SOC 100.00%" -> "SOC 100%"
@@ -216,7 +291,7 @@ namespace
         }
         checkEqual(d.screen(), "SOC 100%        /1234567.5 mAh   ", "decimals go first; what still does not fit keeps them all");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.print("N=");
             lcd.println(123456789);    // an integer is never shortened
             lcd.print(255, 16);
@@ -229,10 +304,10 @@ namespace
 
     void testPages()
     {
-        RecordingDisplay d{ 16, 2 };
-        LcdScreen screen{ d, 2, 2000 };
+        Lcd1602 d{ };
+        LcdScreen<Lcd1602> screen{ d, 2, 2000 };
         const auto frame = [&](const char *const last) {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.println("B1=3.80");
             lcd.println(" 75.00%");
             lcd.println("B2=3.79");
@@ -253,37 +328,42 @@ namespace
         fake_advance(5000);
         frame("I=1.23");
         check(screen.page() == 0, "one page a frame, round and round, however long it was");
-        d.resetCounts();
         fake_advance(2000);
         frame("I=1.24");
         checkEqual(d.screen(), "I=1.24          /                ", "the second page again");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.println("ONE PAGE");
         }
         check(screen.page() == 0 && screen.pages() == 1, "a frame that fits starts over at its first page");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             for (int i = 0; i < 100; i++)
                 lcd.println(i);
         }
-        check(screen.pages() == LcdPrinter::MAX_LINES / 2, "items past MAX_LINES lines are dropped");
+        check(screen.pages() == LcdPrinter<Lcd1602>::MAX_LINES / 2, "items past LINES rows are dropped (two screenfuls by default)");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602, 8> lcd{ screen };
+            for (int i = 0; i < 100; i++)
+                lcd.println(i);
+        }
+        check(screen.pages() == 4, "LINES = 8 makes four pages of a 16x2 display");
+        {
+            LcdPrinter<Lcd1602> lcd{ screen };
             for (int i = 0; i < 1000; i++)
                 lcd.print('z');
         }
         checkEqual(d.screen().substr(0, 16), "zzzzzzzzzzzzzzzz", "an item past MAX_ITEM characters is cut");
-        check(screen.pages() == ((LcdPrinter::MAX_ITEM + 15) / 16 + 1) / 2, "and wraps over the rows it fills");
+        check(screen.pages() == ((LcdPrinter<Lcd1602>::MAX_ITEM + 15) / 16 + 1) / 2, "and wraps over the rows it fills");
         check(!d.outside, "nothing written outside the display");
     }
 
     void testDifferences()
     {
-        RecordingDisplay d{ 16, 2 };
-        LcdScreen screen{ d, 2 };
+        Lcd1602 d{ };
+        LcdScreen<Lcd1602> screen{ d, 2 };
         const auto frame = [&](const double volts) {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.print("B1=");
             lcd.println(volts);
             lcd.println(" 75.00%");
@@ -297,7 +377,7 @@ namespace
         check(d.puts == 1 && d.chars == 1, "one digit changes: one cell is sent");
         checkEqual(d.screen(), "B1=3.82  75.00% /                ", "and the display shows the new value");
         {
-            LcdPrinter lcd{ screen };
+            LcdPrinter<Lcd1602> lcd{ screen };
             lcd.print("B1=");
             lcd.println(3.82);
             lcd.show();
@@ -314,12 +394,12 @@ namespace
 
     void testConsole()
     {
-        ConsoleLcd lcd{ 8, 1 };
-        LcdScreen screen{ lcd, 1 };
+        ConsoleLcd<8, 1> lcd{ };
+        LcdScreen<ConsoleLcd<8, 1>> screen{ lcd, 1 };
         size_t size = 0;
 
         {
-            LcdPrinter printer{ screen };
+            LcdPrinter<ConsoleLcd<8, 1>> printer{ screen };
             printer.print("HI");
             printer.print('\x02');
         }
@@ -340,26 +420,49 @@ namespace
               && demo.find("|I=-12.346           |") != std::string::npos, "menu #6 shows MeCapstone's screens:\n" + demo);
     }
 
-    // Random frames on random displays: nothing may be written outside the display, and
-    // sending only the changed cells must leave the display just as sending every cell.
-    void testRandomFrames()
-    {
-        struct Op {
-            int kind; // 0 text, 1 double, 2 integer, 3 newline
-            std::string text;
-            double value;
-            long long int integer;
-            int format;
-        };
-        std::mt19937 rng{ 20261221u };
-        int frames = 0, same = 0;
-        bool outside = false;
+    // Random frames on displays of many sizes: nothing may be written outside the display,
+    // and sending only the changed cells must leave the display just as sending every cell.
+    struct Op {
+        int kind; // 0 text, 1 double, 2 integer, 3 newline
+        std::string text;
+        double value;
+        long long int integer;
+        int format;
+    };
 
-        for (int round = 0; round < 300; round++) {
-            const int width = 1 + static_cast<int>(rng() % 40), height = 1 + static_cast<int>(rng() % 4);
+    struct Tally {
+        int frames;
+        int same;
+        bool outside;
+    };
+
+    void applyOps(LcdPrinterBase &lcd, const std::vector<Op> &ops)
+    {
+        for (const Op &op : ops)
+            switch (op.kind) {
+            case 0:
+                lcd.print(op.text.c_str());
+                break;
+            case 1:
+                lcd.print(op.value, op.format);
+                break;
+            case 2:
+                lcd.print(op.integer, op.format);
+                break;
+            default:
+                lcd.newline();
+            }
+    }
+
+    template <int Columns, int Rows>
+    void randomFrames(std::mt19937 &rng, Tally &tally)
+    {
+        typedef RecordingDisplay<Columns, Rows> Display;
+
+        for (int round = 0; round < 25; round++) {
             const int sections = 1 + static_cast<int>(rng() % 8);
-            RecordingDisplay sparing{ width, height }, full{ width, height };
-            LcdScreen a{ sparing, sections, 500 }, b{ full, sections, 500 };
+            Display sparing{ }, full{ };
+            LcdScreen<Display> a{ sparing, sections, 500 }, b{ full, sections, 500 };
 
             for (int f = 0; f < 12; f++) {
                 std::vector<Op> ops{ };
@@ -376,42 +479,54 @@ namespace
                     op.format = (op.kind == 2 ? static_cast<int>(2 + rng() % 15) : static_cast<int>(rng() % 6));
                     ops.push_back(op);
                 }
-                for (int which = 0; which < 2; which++) {
-                    LcdPrinter lcd{ which == 0 ? a : b };
-                    if (which == 1)
-                        b.redraw();
-                    for (const Op &op : ops)
-                        switch (op.kind) {
-                        case 0:
-                            lcd.print(op.text.c_str());
-                            break;
-                        case 1:
-                            lcd.print(op.value, op.format);
-                            break;
-                        case 2:
-                            lcd.print(op.integer, op.format);
-                            break;
-                        default:
-                            lcd.newline();
-                        }
+                {
+                    LcdPrinter<Display> lcd{ a };
+                    applyOps(lcd, ops);
                 }
-                frames++;
-                same += (sparing.screen() == full.screen() && a.page() == b.page()) ? 1 : 0;
-                outside = outside || sparing.outside || full.outside;
+                {
+                    LcdPrinter<Display> lcd{ b };
+                    b.redraw();
+                    applyOps(lcd, ops);
+                }
+                tally.frames++;
+                tally.same += (sparing.screen() == full.screen() && a.page() == b.page()) ? 1 : 0;
+                tally.outside = tally.outside || sparing.outside || full.outside;
                 fake_advance(rng() % 1000);
             }
         }
-        check(frames == same, "sending only the changed cells shows the same as sending all of them");
-        check(!outside, "no random frame writes outside its display");
-        std::printf("lcd_test: %d random frames on random displays\n", frames);
+    }
+
+    void testRandomFrames()
+    {
+        std::mt19937 rng{ 20261221u };
+        Tally tally{ 0, 0, false };
+
+        randomFrames<1, 1>(rng, tally);
+        randomFrames<2, 1>(rng, tally);
+        randomFrames<3, 2>(rng, tally);
+        randomFrames<5, 1>(rng, tally);
+        randomFrames<7, 3>(rng, tally);
+        randomFrames<8, 2>(rng, tally);
+        randomFrames<13, 4>(rng, tally);
+        randomFrames<16, 1>(rng, tally);
+        randomFrames<16, 2>(rng, tally);
+        randomFrames<16, 4>(rng, tally);
+        randomFrames<20, 4>(rng, tally);
+        randomFrames<24, 2>(rng, tally);
+        randomFrames<40, 4>(rng, tally);
+        check(tally.frames == tally.same, "sending only the changed cells shows the same as sending all of them");
+        check(!tally.outside, "no random frame writes outside its display");
+        std::printf("lcd_test: %d random frames on displays of 13 sizes\n", tally.frames);
     }
 }
 
 int main()
 {
     testFormats();
+    testDisplayCheck();
     testSections();
     testLayout();
+    testSharedPrinting();
     testNumbers();
     testPages();
     testDifferences();
