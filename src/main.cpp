@@ -18,6 +18,7 @@ void scratch::main()
     std::cout << "#1 Solve nonogram\n";
     std::cout << "#2 Solve 15-puzzle\n";
     std::cout << "#3 Solve nonogram (fast mode)\n";
+    std::cout << "#4 Try the console line editor\n";
     std::cout << "\n";
     std::cout << "Enter the number of the menu: ";
     std::cout.flush();
@@ -32,6 +33,9 @@ void scratch::main()
             break;
         case 3:
             scratch::solvenonogram(Nonogram::Solver::Mode::fast);
+            break;
+        case 4:
+            test::io();
             break;
         default:
             std::cout << "No menu selected...\n";
