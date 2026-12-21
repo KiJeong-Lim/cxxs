@@ -142,7 +142,6 @@ namespace scratch
 namespace test
 {
     void heap(void);
-    void foo(void);
 }
 
 #endif
