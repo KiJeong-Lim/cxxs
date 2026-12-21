@@ -1,5 +1,22 @@
 #include "scratch.hpp"
 
+namespace
+{
+    bool readMenuNumber(const String &line, int &menu) // exactly one whole number on the line
+    {
+        try {
+            const Array<int> nums = IntegerHelper::scanIntegers(line);
+            if (nums.size() != 1)
+                return false;
+            menu = nums[0];
+            return true;
+        }
+        catch (const std::invalid_argument &) {
+            return false;
+        }
+    }
+}
+
 int main(void)
 {
     scratch::main();
@@ -23,7 +40,7 @@ void scratch::main()
     std::cout << "Enter the number of the menu: ";
     std::cout.flush();
     std::getline(std::cin, prompt);
-    if (std::stringstream{ prompt } >> menu) {
+    if (readMenuNumber(prompt, menu)) {
         switch (menu) {
         case 1:
             scratch::solvenonogram();

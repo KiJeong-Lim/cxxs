@@ -39,8 +39,34 @@ constexpr Nat len(const ELEM (&)[SIZE]) noexcept
 
 class IntegerHelper {
 public:
+    // The whole numbers in str, separated by spaces or tabs. A token that is not a whole
+    // number in the range of int, such as "2,2" or "x", throws std::invalid_argument with
+    // the token as what(): no token is skipped or read only in part.
     static Array<int> scanIntegers(const String &str);
     static String showIntegers(const Array<int> &nums);
+};
+
+class StringHelper {
+public:
+    static String trim(const String &str); // str without the spaces, tabs, '\r' and '\n' at both ends
+};
+
+// Reads a text file line by line for the puzzle parsers. Every line comes trimmed, so
+// spaces at the end of a line and the '\r' of a Windows line end read on Linux do not
+// matter, and a UTF-8 byte order mark at the start of the file is dropped.
+class LineReader {
+private:
+    std::istream &in;
+    String first; // read ahead by the constructor, to look for a byte order mark
+    bool first_pending;
+    bool utf16;
+    int count;
+public:
+    explicit LineReader(std::istream &in);
+    LineReader(const LineReader &other) = delete;
+    bool isUtf16(void) const; // the file starts with a UTF-16 byte order mark
+    bool next(String &line);  // false at the end of the file
+    int number(void) const;   // the number of the line last read, counting from 1
 };
 
 class Nonogram {
@@ -50,6 +76,7 @@ public:
         String err_msg;
     public:
         Exception(const char *err_msg);
+        Exception(const String &err_msg);
         ~Exception() = default;
         Exception(const Exception &other) = default;
         const char *what(void) const noexcept override
@@ -102,6 +129,7 @@ public:
     bool isWellFormed(void) const;
     Solver mkSolver(Solver::Mode mode = Solver::Mode::classic) const;
     static Nonogram scanPuzzle(const char *file_name);
+    static Nonogram readPuzzle(std::istream &in); // the contents of a puzzle file
 };
 
 class FifteenPuzzle {
@@ -111,6 +139,7 @@ public:
         String err_msg;
     public:
         Exception(const char *err_msg);
+        Exception(const String &err_msg);
         ~Exception() = default;
         Exception(const Exception &other) = default;
         const char *what(void) const noexcept override
@@ -130,10 +159,15 @@ public:
     Array<int> solve(void) const; // a shortest list of the tiles to slide into the blank
     String show(void) const;
     static FifteenPuzzle scanPuzzle(const char *file_name);
+    static FifteenPuzzle readPuzzle(std::istream &in); // the contents of a puzzle file
 };
 
 namespace scratch
 {
+    // Prints `prompt` and reads one line, the name of a file. Spaces inside the name are
+    // kept; spaces around it are dropped, and so are quotes around it, as Windows adds
+    // to a path copied with "Copy as path" or a file dragged into the console.
+    String askFileName(const char *prompt);
     void solvenonogram(Nonogram::Solver::Mode mode = Nonogram::Solver::Mode::classic);
     void fifteenpuzzle(void);
     void main(void);

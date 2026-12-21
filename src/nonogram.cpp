@@ -4,11 +4,8 @@
 
 void scratch::solvenonogram(const Nonogram::Solver::Mode mode)
 {
-    std::string file_name{ };
+    const String file_name = scratch::askFileName("Enter the file name of the Nonogram puzzle: ");
 
-    std::cout << "Enter the file name of the Nonogram puzzle: ";
-    std::cout.flush();
-    std::cin >> file_name;
     try {
         auto puzzle = Nonogram::scanPuzzle(file_name.c_str());
         auto solver = puzzle.mkSolver(mode);
@@ -31,36 +28,137 @@ Nonogram::Exception::Exception(const char *const err_msg)
 {
 }
 
+Nonogram::Exception::Exception(const String &err_msg)
+    : err_msg{ err_msg }
+{
+}
+
 Nonogram::Nonogram(const Array<Array<int>> &rows, const Array<Array<int>> &cols)
     : rows{ rows }, cols{ cols }
 {
 }
 
+namespace
+{
+    String puzzleError(const String &what)
+    {
+        return "***Nonogram::scanPuzzle(): " + what + "...\n";
+    }
+
+    String lineError(const int line, const String &what)
+    {
+        std::stringstream res{ };
+
+        res << "line " << line << ": " << what;
+        return puzzleError(res.str());
+    }
+
+    long long int cellsNeeded(const Array<int> &clue) // the blocks and one white cell between each two
+    {
+        long long int total = -1;
+
+        if (clue.size() == 1 && clue[0] == 0)
+            return 0;
+        for (const int block : clue)
+            total += block + 1;
+        return total;
+    }
+
+    long long int blackCells(const Array<Array<int>> &clues)
+    {
+        long long int total = 0;
+
+        for (const Array<int> &clue : clues)
+            for (const int block : clue)
+                total += block;
+        return total;
+    }
+}
+
 Nonogram Nonogram::scanPuzzle(const char *const file_name)
 {
-    Array<Array<int>> rows = {}, cols = {};
     std::ifstream file{ };
-    std::string line{ };
 
+    if (*file_name == '\0')
+        throw Exception{ puzzleError("no file name") };
     file.open(file_name, std::ios::in);
     if (!file.is_open())
-        throw Exception{ "***Nonogram::scanPuzzle(): cannot open the file...\n" };
-    while (std::getline(file, line)) {
-        if (line == std::string{ "rows" })
-            break;
+        throw Exception{ puzzleError("cannot open \"" + String{ file_name } + "\"") };
+    return readPuzzle(file);
+}
+
+// The format, with an example in etc/nonogrampuzzle1.txt:
+//     rows
+//     <the clue of each row, from the top>
+//     cols
+//     <the clue of each column, from the left>
+//     end
+// A clue gives the lengths of its blocks in order, separated by spaces; a line with no
+// black cells has the clue 0. Blank lines are skipped, and lines before "rows" or after
+// "end" are ignored. Every mistake is reported with its line number.
+Nonogram Nonogram::readPuzzle(std::istream &in)
+{
+    static const char *const NAME[2] = { "row", "column" };
+    static const char *const HEADER[3] = { "rows", "cols", "end" };
+    Array<Array<int>> clues[2] = { { }, { } };
+    Array<int> line_of[2] = { { }, { } }; // the file line of each clue
+    LineReader reader{ in };
+    String line{ };
+    int part = -1; // -1: before "rows", 0: rows, 1: columns, 2: after "end"
+
+    if (reader.isUtf16())
+        throw Exception{ puzzleError("the file is UTF-16 text; save it as ANSI or UTF-8") };
+    while (part < 2 && reader.next(line)) {
+        if (line.empty())
+            continue;
+        if (part < 0) {
+            if (line == HEADER[0])
+                part = 0;
+            continue;
+        }
+        if (line == HEADER[part + 1]) {
+            if (clues[part].empty())
+                throw Exception{ lineError(reader.number(), String{ "no " } + NAME[part] + " clues between \"" + HEADER[part] + "\" and \"" + HEADER[part + 1] + "\"") };
+            part++;
+            continue;
+        }
+
+        Array<int> clue{ };
+        try {
+            clue = IntegerHelper::scanIntegers(line);
+        }
+        catch (const std::invalid_argument &bad) {
+            throw Exception{ lineError(reader.number(), "\"" + String{ bad.what() } + "\" is not a block length") };
+        }
+        for (const int block : clue) {
+            if (block < 0)
+                throw Exception{ lineError(reader.number(), "a block length cannot be negative") };
+            if (block == 0 && clue.size() > 1)
+                throw Exception{ lineError(reader.number(), "0 must stand alone: it is the clue of a line with no black cells") };
+        }
+        clues[part].push_back(clue);
+        line_of[part].push_back(reader.number());
     }
-    while (std::getline(file, line)) {
-        if (line == std::string{ "cols" })
-            break;
-        rows.push_back(IntegerHelper::scanIntegers(line));
+    if (part < 2)
+        throw Exception{ puzzleError(String{ "the file has no line \"" } + HEADER[part + 1] + "\"" + (part < 0 ? "" : String{ " after \"" } + HEADER[part] + "\"")) };
+
+    for (int k = 0; k < 2; k++) {
+        const long long int cells = static_cast<long long int>(clues[1 - k].size()); // a row has a cell for each column
+        for (std::size_t i = 0; i < clues[k].size(); i++) {
+            const long long int needed = cellsNeeded(clues[k][i]);
+            if (needed > cells) {
+                std::stringstream what{ };
+                what << NAME[k] << ' ' << i + 1 << " needs " << needed << " cells, but a " << NAME[k] << " has " << cells;
+                throw Exception{ lineError(line_of[k][i], what.str()) };
+            }
+        }
     }
-    while (std::getline(file, line)) {
-        if (line == std::string{ "end" })
-            break;
-        cols.push_back(IntegerHelper::scanIntegers(line));
+    if (blackCells(clues[0]) != blackCells(clues[1])) {
+        std::stringstream what{ };
+        what << "the row clues add up to " << blackCells(clues[0]) << " black cells, but the column clues to " << blackCells(clues[1]);
+        throw Exception{ puzzleError(what.str()) };
     }
-    file.close();
-    return Nonogram{ rows, cols };
+    return Nonogram{ clues[0], clues[1] };
 }
 
 bool Nonogram::isWellFormed() const
