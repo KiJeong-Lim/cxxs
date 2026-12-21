@@ -227,6 +227,47 @@ public:
     static FifteenPuzzle readPuzzle(std::istream &in); // the contents of a puzzle file
 };
 
+class Sudoku {
+public:
+    class Exception : public std::exception {
+    private:
+        String err_msg;
+    public:
+        Exception(const char *err_msg);
+        Exception(const String &err_msg);
+        ~Exception() = default;
+        Exception(const Exception &other) = default;
+        const char *what(void) const noexcept override
+        {
+            return err_msg.c_str();
+        }
+    };
+    enum class Verdict {
+        unique,   // solutions holds the only solution
+        multiple, // solutions holds two different solutions
+        none      // the puzzle has no solution
+    };
+    struct Result {
+        Verdict verdict;
+        Array<Array<int>> solutions;
+        std::size_t open_cells; // cells that singles alone left open
+        std::size_t guesses;
+    };
+private:
+    Array<int> cells; // cells[9 * row + column]: 1 to 9, or 0 for an empty cell
+public:
+    Sudoku(const Array<int> &cells);
+    Sudoku() = delete;
+    ~Sudoku() = default;
+    Sudoku(const Sudoku &other) = default;
+    bool isWellFormed(void) const; // 81 cells of 0 to 9, and no digit twice in a row, column or box
+    Result solve(void) const;
+    String show(void) const;
+    static String show(const Array<int> &cells);
+    static Sudoku scanPuzzle(const char *file_name);
+    static Sudoku readPuzzle(std::istream &in); // the contents of a puzzle file
+};
+
 namespace scratch
 {
     // Prints `prompt` and reads one line, the name of a file. Spaces inside the name are
@@ -235,6 +276,7 @@ namespace scratch
     String askFileName(const char *prompt);
     void solvenonogram(Nonogram::Solver::Mode mode = Nonogram::Solver::Mode::classic);
     void fifteenpuzzle(void);
+    void sudoku(void);
     void main(void);
 }
 
