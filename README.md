@@ -32,11 +32,74 @@ Enter the file name of the Nonogram puzzle: ../etc/nonogrampuzzle1.txt
 Press any key...
 ```
 
+### Puzzle files
+
+`etc/nonogrampuzzle1.txt`, the puzzle above, looks like this:
+
+```
+rows
+6
+2 2
+...
+cols
+0
+2
+...
+end
+```
+
+After `rows` comes one line for each row, from the top, and after `cols` one line for each column, from the left. A line lists the lengths of its blocks of black cells in order, separated by spaces; `0` stands for a line with no black cells. Blank lines are skipped, and lines before `rows` or after `end` are ignored, so a file can start with a title. Spaces at the ends of a line, Windows line ends and a UTF-8 byte order mark make no difference.
+
+A mistake stops the solver at the line it is on:
+
+```
+Enter the file name of the Nonogram puzzle: heart.txt
+***Nonogram::scanPuzzle(): line 7: "2,2" is not a block length...
+Abort...
+```
+
+The solver also checks that each clue fits in its line, and that the row clues and the column clues add up to the same number of black cells.
+
+A file name may contain spaces, and quotes around it are dropped, so a path copied with Windows' "Copy as path", or a file dragged into the console window, can be used as it is. The same goes for the 15-puzzle.
+
 ### Fast mode
 
-Menu `#3` reads the same puzzle files and prints the same result as `#1`, but decides each row and column by dynamic programming instead of trying every placement of its clue. A line then takes O(length × blocks) time: on a 40×40 test puzzle, `#1` takes about 30 seconds and `#3` well under a tenth of a second.
+Menu `#3` reads the same files as `#1`, but decides each row and column by dynamic programming instead of trying every placement of its clue. A line then takes O(length × blocks) time: on a 40×40 test puzzle, `#1` takes about 30 seconds and `#3` well under a tenth of a second.
 
-Both modes use line logic only, so a puzzle that needs guessing prints `cannot solve the puzzle...` in either mode.
+Both modes start with line logic: they solve the rows and columns again and again until nothing changes. That decides only the cells that every solution shares, so it can stop with cells left open. `#1` then prints `cannot solve the puzzle by line logic alone (the fast mode searches further)...`, but `#3` goes on:
+
+1. It tries each open cell black and then white, solving lines after each try. A value that leads to a contradiction is impossible, so the cell gets the other one; a cell that both tries decide the same way gets that value. This repeats until a whole round decides nothing.
+2. Then it guesses the cell whose two tries decided the most cells, and goes back to step 1. When a guess runs into a contradiction, it is undone and the cell's other value is tried.
+
+This visits every solution, so `#3` always ends with one of: the only solution, followed by `This is the only solution.`; two different solutions, after `The puzzle has more than one solution. Two of them:`; or `the puzzle has no solution...`. In `etc/nonogrampuzzle2.txt`, line logic alone leaves 28 cells open:
+
+```
+Enter the number of the menu: 3
+Enter the file name of the Nonogram puzzle: ../etc/nonogrampuzzle2.txt
+
+...#...#...#....
+..#...#...#.....
+...#...#...#....
+................
+.#############..
+.#...........###
+.#...........#.#
+.#...........#.#
+.#...........###
+.#...........#..
+..#.........#...
+...#########....
+#..............#
+.##############.
+
+This is the only solution. Line logic alone left 28 cells open.
+
+Press any key...
+```
+
+An unlucky early guess can keep a search busy for a long time. So if the search has not finished after 1000 guesses, a second one joins in and the two take turns: the second breaks ties between cells at random and keeps starting over with short runs, so no single guess holds it up for long. The answer comes from whichever finishes first.
+
+Puzzles drawn as pictures rarely need many guesses: 300 random picture-like puzzles of 10 to 40 cells a side took about a second in all. Random dot patterns are the hard case: of 559 of them, 13 to 30 cells a side, 540 took under a second and all but 7 under 10 seconds, but the slowest took about a minute, and larger ones can take much longer.
 
 ## 15-puzzle
 
@@ -67,7 +130,7 @@ Solved in 42 moves. Slide these tiles into the blank, in order:
 Press any key...
 ```
 
-A puzzle file lists the 16 cells row by row, with `0` for the blank. The goal is `1` to `15` in order with the blank in the bottom-right corner.
+A puzzle file lists the 16 cells row by row, with `0` for the blank. The goal is `1` to `15` in order with the blank in the bottom-right corner. As with nonograms, blank lines, spaces and a byte order mark make no difference, and a mistake is reported with its line.
 
 The solver first checks solvability (half of all arrangements can never reach the goal) and then runs IDA* with additive pattern databases: the tiles are split into three groups of five, and for each group a table gives the fewest moves of that group's own tiles needed to bring them home. The sum of the three is a lower bound on the moves left, so the move list printed is a shortest one. The same bound is also taken for the board mirrored across its main diagonal, and the larger of the two is used.
 
@@ -120,4 +183,4 @@ The board backend ends lines with `"\r\n"` and pauses 5 ms after each `SerialPri
 
 ### Tests and other builds
 
-`make test` builds and runs the host tests: `tests/io_test` checks key decoding, the editor against a model over thousands of random editing sessions, what it leaves on the screen, and `SerialPrinter`, all on a scripted console; `tests/board_test` runs the board backend with scripted board functions. `make` builds the whole program for a Linux or macOS terminal as `build/cxxs`.
+`make test` builds and runs the host tests: `tests/io_test` checks key decoding, the editor against a model over thousands of random editing sessions, what it leaves on the screen, and `SerialPrinter`, all on a scripted console; `tests/board_test` runs the board backend with scripted board functions; `tests/puzzle_test` checks what the puzzle readers accept and the message for each mistake, the file name prompt, and the nonogram verdicts, comparing the search with a brute-force count of the solutions of 4000 small random puzzles. `make` builds the whole program for a Linux or macOS terminal as `build/cxxs`.

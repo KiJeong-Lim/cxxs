@@ -231,11 +231,8 @@ namespace
 
 void scratch::fifteenpuzzle()
 {
-    std::string file_name{ };
+    const String file_name = scratch::askFileName("Enter the file name of the 15-puzzle: ");
 
-    std::cout << "Enter the file name of the 15-puzzle: ";
-    std::cout.flush();
-    std::cin >> file_name;
     try {
         const auto puzzle = FifteenPuzzle::scanPuzzle(file_name.c_str());
 
@@ -271,33 +268,84 @@ FifteenPuzzle::Exception::Exception(const char *const err_msg)
 {
 }
 
+FifteenPuzzle::Exception::Exception(const String &err_msg)
+    : err_msg{ err_msg }
+{
+}
+
 FifteenPuzzle::FifteenPuzzle(const Array<int> &tiles)
     : tiles{ tiles }
 {
 }
 
+namespace
+{
+    String puzzleError(const String &what)
+    {
+        return "***FifteenPuzzle::scanPuzzle(): " + what + "...\n";
+    }
+
+    String lineError(const int line, const String &what)
+    {
+        std::stringstream res{ };
+
+        res << "line " << line << ": " << what;
+        return puzzleError(res.str());
+    }
+}
+
 FifteenPuzzle FifteenPuzzle::scanPuzzle(const char *const file_name)
 {
-    Array<int> tiles = {};
     std::ifstream file{ };
-    std::string token{ };
 
+    if (*file_name == '\0')
+        throw Exception{ puzzleError("no file name") };
     file.open(file_name, std::ios::in);
     if (!file.is_open())
-        throw Exception{ "***FifteenPuzzle::scanPuzzle(): cannot open the file...\n" };
-    while (file >> token) {
-        std::stringstream ss{ token };
-        int tile = 0;
-        char rest = '\0';
-        if (!(ss >> tile) || (ss >> rest))
-            throw Exception{ "***FifteenPuzzle::scanPuzzle(): the file must hold numbers only...\n" };
-        tiles.push_back(tile);
+        throw Exception{ puzzleError("cannot open \"" + String{ file_name } + "\"") };
+    return readPuzzle(file);
+}
+
+// The 16 numbers of the cells, row by row, separated by spaces or line ends; 0 is the
+// blank. An example is in etc/fifteenpuzzle1.txt.
+FifteenPuzzle FifteenPuzzle::readPuzzle(std::istream &in)
+{
+    Array<int> tiles = {}, line_of(CELLS, 0); // line_of[t]: the file line of tile t
+    LineReader reader{ in };
+    String line{ };
+
+    if (reader.isUtf16())
+        throw Exception{ puzzleError("the file is UTF-16 text; save it as ANSI or UTF-8") };
+    while (reader.next(line)) {
+        Array<int> nums{ };
+        try {
+            nums = IntegerHelper::scanIntegers(line);
+        }
+        catch (const std::invalid_argument &bad) {
+            throw Exception{ lineError(reader.number(), "\"" + String{ bad.what() } + "\" is not a number") };
+        }
+        for (const int tile : nums) {
+            std::stringstream what{ };
+            if (tiles.size() == static_cast<std::size_t>(CELLS))
+                throw Exception{ lineError(reader.number(), "more than 16 numbers") };
+            if (tile < 0 || tile >= CELLS) {
+                what << tile << " is not a tile (the tiles are 1 to 15, and 0 is the blank)";
+                throw Exception{ lineError(reader.number(), what.str()) };
+            }
+            if (line_of[tile] > 0) {
+                what << tile << " appears twice (also on line " << line_of[tile] << ")";
+                throw Exception{ lineError(reader.number(), what.str()) };
+            }
+            line_of[tile] = reader.number();
+            tiles.push_back(tile);
+        }
     }
-    file.close();
-    FifteenPuzzle puzzle{ tiles };
-    if (!puzzle.isWellFormed())
-        throw Exception{ "***FifteenPuzzle::scanPuzzle(): puzzle ill-formed (need 0..15, each once; 0 is the blank)...\n" };
-    return puzzle;
+    if (tiles.size() < static_cast<std::size_t>(CELLS)) {
+        std::stringstream what{ };
+        what << "the file has " << tiles.size() << " numbers, but a 15-puzzle has 16 cells (0 is the blank)";
+        throw Exception{ puzzleError(what.str()) };
+    }
+    return FifteenPuzzle{ tiles };
 }
 
 bool FifteenPuzzle::isWellFormed() const
