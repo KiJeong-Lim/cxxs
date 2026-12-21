@@ -237,7 +237,8 @@ Nonogram::Solver Nonogram::mkSolver(const Solver::Mode mode) const
 }
 
 Nonogram::Solver::Solver(const Array<Array<int>> &rows, const Array<Array<int>> &cols, const Mode mode)
-    : m{ rows.size() }, n{ cols.size() }, rows{ rows }, cols{ cols }, row_dones{ Array<bool>(m, false) }, col_dones{ Array<bool>(n, false) }, board{ Array<Cell>(m * n, Cell{ INDETERMINED }) }, contradiction{ false }, mode{ mode }
+    : m{ rows.size() }, n{ cols.size() }, rows{ rows }, cols{ cols }, row_dones{ Array<bool>(m, false) }, col_dones{ Array<bool>(n, false) }, board{ Array<Cell>(m * n, Cell{ INDETERMINED }) }, contradiction{ false }, mode{ mode },
+      line_whites{ }, line_fwd{ }, line_bwd{ }, line_black_cover{ }, line_white_ok{ }, line_lo{ }, line_hi{ }
 {
     // Cell{ INDETERMINED } passes a copy: binding the static member itself to
     // vector's const reference would need an out-of-line definition before C++17.
@@ -484,14 +485,27 @@ bool Nonogram::Solver::isLineDone(const std::size_t first, const std::size_t ste
 // A cell can be black (white) iff some placement that fits the known cells makes it
 // black (white), i.e. iff a fwd/bwd pair joins through it. That decides the same
 // cells as traverseRow()/traverseCol(), in O(len * k) time instead of exponential.
+// Only j in [lo[x], hi[x]] matter at cell x: [0, x) has room for at most hi[x] blocks,
+// and [x, len) for blocks j..k-1 only from j = lo[x] on. fwd and bwd are false outside.
 bool Nonogram::Solver::solveLineFast(const Array<int> &clue, const std::size_t first, const std::size_t step, const std::size_t len)
 {
     const std::size_t k = clue.size(), w = k + 1;
-    Array<std::size_t> whites(len + 1, 0); // whites[x]: number of known WHITE cells in [0, x)
-    Array<unsigned char> fwd((len + 1) * w, 0), bwd((len + 1) * w, 0);
-    Array<int> black_cover(len + 1, 0);    // difference array of the cells some fitting block covers
-    Array<bool> white_ok(len, false);
+    Array<std::size_t> &whites = line_whites;     // whites[x]: number of known WHITE cells in [0, x)
+    Array<unsigned char> &fwd = line_fwd, &bwd = line_bwd;
+    Array<int> &black_cover = line_black_cover; // difference array of the cells some fitting block covers
+    Array<unsigned char> &white_ok = line_white_ok;
+    Array<std::size_t> &lo = line_lo, &hi = line_hi;
     bool has_changed = false;
+
+    // The buffers are members, so that the search, which solves lines very often, does
+    // not allocate memory for each line.
+    whites.assign(len + 1, 0);
+    fwd.assign((len + 1) * w, 0);
+    bwd.assign((len + 1) * w, 0);
+    black_cover.assign(len + 1, 0);
+    white_ok.assign(len, 0);
+    lo.assign(len, 0);
+    hi.assign(len, 0);
     auto cell = [&](const std::size_t x) -> Cell & { return board[first + x * step]; };
     auto end_of = [&](const std::size_t x, const std::size_t b) { return x + static_cast<std::size_t>(clue[b]); };
     auto fits = [&](const std::size_t x, const std::size_t b) { // block b on [x, end) and, if the line goes on, a white cell after it
@@ -506,9 +520,21 @@ bool Nonogram::Solver::solveLineFast(const Array<int> &clue, const std::size_t f
     for (std::size_t x = 0; x < len; x++)
         whites[x + 1] = whites[x] + (cell(x) == WHITE ? 1 : 0);
 
+    std::size_t before = 0, after = 0, j_hi = 0, j_lo = 0; // cells that blocks 0..j_hi-1 and j_lo..k-1 need
+    for (std::size_t b = 0; b < k; b++)
+        after += static_cast<std::size_t>(clue[b]) + (b + 1 < k ? 1 : 0);
+    for (std::size_t x = 0; x < len; x++) {
+        while (j_hi < k && before + static_cast<std::size_t>(clue[j_hi]) + 1 <= x)
+            before += static_cast<std::size_t>(clue[j_hi++]) + 1;
+        while (j_lo < k && after > len - x)
+            after -= static_cast<std::size_t>(clue[j_lo]) + (j_lo + 1 < k ? 1 : 0), j_lo++;
+        hi[x] = j_hi;
+        lo[x] = j_lo;
+    }
+
     fwd[0] = 1;
     for (std::size_t x = 0; x < len; x++)
-        for (std::size_t j = 0; j <= k; j++)
+        for (std::size_t j = lo[x]; j <= hi[x]; j++)
             if (fwd[x * w + j]) {
                 if (cell(x) != BLACK)
                     fwd[(x + 1) * w + j] = 1;
@@ -522,27 +548,27 @@ bool Nonogram::Solver::solveLineFast(const Array<int> &clue, const std::size_t f
 
     bwd[len * w + k] = 1;
     for (std::size_t x = len; x-- > 0; )
-        for (std::size_t j = 0; j <= k; j++)
+        for (std::size_t j = lo[x]; j <= hi[x]; j++)
             bwd[x * w + j] = (cell(x) != BLACK && bwd[(x + 1) * w + j]) || (j < k && fits(x, j) && bwd[next(x, j) * w + j + 1]);
 
     for (std::size_t x = 0; x < len; x++)
-        for (std::size_t j = 0; j <= k; j++)
+        for (std::size_t j = lo[x]; j <= hi[x]; j++)
             if (fwd[x * w + j]) {
                 if (cell(x) != BLACK && bwd[(x + 1) * w + j])
-                    white_ok[x] = true;
+                    white_ok[x] = 1;
                 if (j < k && fits(x, j) && bwd[next(x, j) * w + j + 1]) {
                     const std::size_t e = end_of(x, j);
                     black_cover[x]++;
                     black_cover[e]--;
                     if (e < len)
-                        white_ok[e] = true; // the white cell after the block
+                        white_ok[e] = 1; // the white cell after the block
                 }
             }
 
     int covered = 0;
     for (std::size_t x = 0; x < len; x++) {
         const bool black_ok = (covered += black_cover[x]) > 0;
-        if (cell(x) == INDETERMINED && black_ok != white_ok[x]) {
+        if (cell(x) == INDETERMINED && black_ok != (white_ok[x] != 0)) {
             if (black_ok)
                 cell(x) = BLACK;
             else

@@ -105,6 +105,13 @@ public:
         Array<Cell> board;
         bool contradiction;
         const Mode mode;
+        Array<std::size_t> line_whites;   // solveLineFast()'s buffers
+        Array<unsigned char> line_fwd;
+        Array<unsigned char> line_bwd;
+        Array<int> line_black_cover;
+        Array<unsigned char> line_white_ok;
+        Array<std::size_t> line_lo;
+        Array<std::size_t> line_hi;
     public:
         Solver(const Array<Array<int>> &rows, const Array<Array<int>> &cols, Mode mode = Mode::classic);
         Solver() = delete;
