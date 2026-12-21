@@ -13,6 +13,7 @@ Dev-C++ `-std=c++17 -O3`
 #2 Solve 15-puzzle
 #3 Solve nonogram (fast mode)
 #4 Try the console line editor
+#5 Solve sudoku
 
 Enter the number of the menu: 1
 Enter the file name of the Nonogram puzzle: ../etc/nonogrampuzzle1.txt
@@ -112,6 +113,7 @@ Puzzles drawn as pictures rarely need many guesses: 300 random picture-like puzz
 #2 Solve 15-puzzle
 #3 Solve nonogram (fast mode)
 #4 Try the console line editor
+#5 Solve sudoku
 
 Enter the number of the menu: 2
 Enter the file name of the 15-puzzle: ../etc/fifteenpuzzle1.txt
@@ -135,6 +137,59 @@ A puzzle file lists the 16 cells row by row, with `0` for the blank. The goal is
 The solver first checks solvability (half of all arrangements can never reach the goal) and then runs IDA* with additive pattern databases: the tiles are split into three groups of five, and for each group a table gives the fewest moves of that group's own tiles needed to bring them home. The sum of the three is a lower bound on the moves left, so the move list printed is a shortest one. The same bound is also taken for the board mirrored across its main diagonal, and the larger of the two is used.
 
 Each run builds the three tables first, which takes about a second and 25 MB of memory. Typical random puzzles are then solved in under a second; the hardest positions, which need 80 moves, take a few minutes.
+
+## Sudoku
+
+```
+<><> Project: scratch <><><><><><><>
+
+[Menu]
+
+#1 Solve nonogram
+#2 Solve 15-puzzle
+#3 Solve nonogram (fast mode)
+#4 Try the console line editor
+#5 Solve sudoku
+
+Enter the number of the menu: 5
+Enter the file name of the sudoku: ../etc/sudoku2.txt
+
+4 . . | 5 7 . | . . .
+. . . | . 4 1 | . . .
+2 . . | . . . | . . .
+------+-------+------
+. 2 . | 8 . . | . . .
+. . 3 | . . . | 5 . 8
+. 5 . | . . 3 | . 1 7
+------+-------+------
+. . 6 | . . 9 | 4 . 3
+. . . | . 1 . | 9 . .
+7 . . | . . 8 | . . .
+
+4 6 1 | 5 7 2 | 8 3 9
+3 8 5 | 9 4 1 | 7 6 2
+2 7 9 | 3 8 6 | 1 4 5
+------+-------+------
+1 2 7 | 8 6 5 | 3 9 4
+6 4 3 | 1 9 7 | 5 2 8
+9 5 8 | 4 2 3 | 6 1 7
+------+-------+------
+8 1 6 | 2 5 9 | 4 7 3
+5 3 2 | 7 1 4 | 9 8 6
+7 9 4 | 6 3 8 | 2 5 1
+
+This is the only solution. Singles alone left 53 cells open; the search made 46 guesses.
+
+Press any key...
+```
+
+A puzzle file has the 81 cells row by row: a digit for a clue, and `.` or `0` for an empty cell. Spaces, tabs and the characters `|`, `-` and `+` are skipped, so the cells can be on nine lines with the boxes drawn, as the solver prints them (`etc/sudoku1.txt`), or all on one line (`etc/sudoku2.txt`). A line that starts with `#` is a comment. A mistake is reported with its line, and so is a digit that appears twice in a row, column or box.
+
+The solver first fills in what the rules force: a cell with one digit left (a naked single), and a digit with one cell left in its row, column or box (a hidden single). When that stops, it takes the open cell with the fewest digits left, tries each of them, and backtracks on a contradiction. Like the nonogram search, it stops at the second solution, so it ends with the only solution, two different solutions after `The puzzle has more than one solution. Two of them:`, or `the puzzle has no solution...`.
+
+The solver is in `src/sudoku.cpp`; a Dev-C++ project needs that file added to build.
+
+A puzzle takes well under a millisecond: more than 7000 random puzzles, from 8 to 51 clues, with and without a solution, took at most 0.8 ms each. The slowest case known here is a puzzle whose 17 clues leave the bottom two rows empty: it has many solutions, but the search needs about 650,000 guesses, 0.4 seconds, to find the first one.
 
 ## Console IO
 
@@ -183,4 +238,4 @@ The board backend ends lines with `"\r\n"` and pauses 5 ms after each `SerialPri
 
 ### Tests and other builds
 
-`make test` builds and runs the host tests: `tests/io_test` checks key decoding, the editor against a model over thousands of random editing sessions, what it leaves on the screen, and `SerialPrinter`, all on a scripted console; `tests/board_test` runs the board backend with scripted board functions; `tests/puzzle_test` checks what the puzzle readers accept and the message for each mistake, the file name prompt, and the nonogram verdicts, comparing the search with a brute-force count of the solutions of 4000 small random puzzles. `make` builds the whole program for a Linux or macOS terminal as `build/cxxs`.
+`make test` builds and runs the host tests: `tests/io_test` checks key decoding, the editor against a model over thousands of random editing sessions, what it leaves on the screen, and `SerialPrinter`, all on a scripted console; `tests/board_test` runs the board backend with scripted board functions; `tests/puzzle_test` checks what the puzzle readers accept and the message for each mistake, the file name prompt, and the nonogram and sudoku verdicts, comparing the nonogram search with a brute-force count of the solutions of 4000 small random puzzles and the sudoku search with plain backtracking on 1500 random puzzles. `make` builds the whole program for a Linux or macOS terminal as `build/cxxs`.
