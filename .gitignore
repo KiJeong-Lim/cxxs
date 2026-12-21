@@ -2,7 +2,7 @@
 build/
 
 # Dev-C++
-*.dev
+# *.dev
 *.layout
 src/Makefile.win
 
