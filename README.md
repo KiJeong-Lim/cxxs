@@ -2,6 +2,15 @@
 
 Dev-C++ `-std=c++17 -O3`
 
+## Building on Windows
+
+Open `src/cxxs.dev` in [Embarcadero Dev-C++ 6.3](https://github.com/Embarcadero/Dev-Cpp/releases), which comes with TDM-GCC 9.2.0, and build. The code needs C++17, so older Dev-C++ versions will not do:
+
+- The original Dev-C++ 4.9.9.2, which SourceForge's `dev-cpp` project still hands out, has GCC 3.4.2. On current Windows its `g++.exe` may crash before compiling anything (`make.exe: *** [fifteenpuzzle.o] Error -1073741674`), and GCC 3.4.2 predates C++11 anyway.
+- Orwell Dev-C++ 5.11 has TDM-GCC 4.9.2, which does not take `-std=c++17`.
+
+A project of your own needs every file of `src/`, `cscratch.c` included: it defines `os` and the helpers the rest of the code calls, and without it the link fails with `undefined reference to 'int2size_t'`. The other backends, `cscratch_posix.c` and `cscratch_board.c`, compile to nothing on Windows. Put `-std=c++17` and `-O3` in Project Options › Parameters › C++ compiler. The C compiler box goes only to files compiled as C, and `src/cxxs.dev` compiles every file as C++, `.c` files too.
+
 ## Nonogram Solver
 
 ```
@@ -324,7 +333,7 @@ Everything the program needs from the machine is in `struct OS_C_API` in `src/cs
 | Linux/macOS terminal | `src/cscratch_posix.c` | `__unix__` or `__APPLE__` | VT100: `ESC [ D`, `ESC [ 3 ~`, ... | UTF-8 |
 | Board | `src/cscratch_board.c` | `SCRATCH_BOARD` | VT100, as a serial terminal sends them | UTF-8 |
 
-The other backend files compile to nothing, so a project can simply include all of `src/`. The Dev-C++ project needs no new files.
+The other backend files compile to nothing, so a project can simply include all of `src/`, as `src/cxxs.dev` does.
 
 ### Putting it on a board
 
