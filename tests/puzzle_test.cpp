@@ -1,15 +1,18 @@
-// Host tests of the puzzle files, the file name prompt and the nonogram search. Run with
-// `make test`.
-//   - nonogram and 15-puzzle files: what the parsers accept (byte order marks, Windows
-//     line ends, spaces, blank lines) and the message, with its line, for each mistake;
+// Host tests of the puzzle files, the file name prompt and the nonogram and sudoku
+// searches. Run with `make test`.
+//   - nonogram, 15-puzzle and sudoku files: what the parsers accept (byte order marks,
+//     Windows line ends, spaces, blank lines) and the message, with its line, for each
+//     mistake;
 //   - scratch::askFileName(): spaces and quotes;
 //   - the nonogram verdicts (unique, more than one, none, and classic mode's "cannot
-//     solve") and the text the menu prints for each;
-//   - the search against a brute-force count of the solutions of thousands of small
-//     random puzzles, some with clues swapped so that they have no solution.
+//     solve") and the text the menu prints for each, and the same for sudoku;
+//   - the nonogram search against a brute-force count of the solutions of thousands of
+//     small random puzzles, some with clues swapped so that they have no solution, and
+//     the sudoku search against a plain backtracking count on random puzzles.
 
 #include "scratch.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <random>
 
@@ -386,6 +389,231 @@ namespace
                     tried, mix[0], mix[1], mix[2], agreed);
         check(tried == agreed, "every random puzzle agrees");
     }
+
+    // ---- Sudoku ----
+
+    const char SUDOKU_SAMPLE[] = // etc/sudoku1.txt
+        "5 3 . | . 7 . | . . .\n"
+        "6 . . | 1 9 5 | . . .\n"
+        ". 9 8 | . . . | . 6 .\n"
+        "------+-------+------\n"
+        "8 . . | . 6 . | . . 3\n"
+        "4 . . | 8 . 3 | . . 1\n"
+        "7 . . | . 2 . | . . 6\n"
+        "------+-------+------\n"
+        ". 6 . | . . . | 2 8 .\n"
+        ". . . | 4 1 9 | . . 5\n"
+        ". . . | . 8 . | . 7 9\n";
+
+    const char SUDOKU_SAMPLE_SOLUTION[] = "534678912672195348198342567859761423426853791713924856961537284287419635345286179";
+
+    Sudoku readSudoku(const String &text)
+    {
+        std::stringstream in{ text };
+        return Sudoku::readPuzzle(in);
+    }
+
+    String sudokuError(const String &text)
+    {
+        try {
+            readSudoku(text);
+            return "(no error)";
+        }
+        catch (const Sudoku::Exception &e) {
+            return e.what();
+        }
+    }
+
+    String digits(const Array<int> &cells)
+    {
+        String res{ };
+
+        for (const int d : cells)
+            res += static_cast<char>('0' + d);
+        return res;
+    }
+
+    // Every row, column and box holds 1 to 9, and every clue is kept.
+    bool solves(const Array<int> &solution, const Array<int> &clues)
+    {
+        if (solution.size() != 81)
+            return false;
+        for (int u = 0; u < 27; u++) {
+            int seen = 0;
+            for (int k = 0; k < 9; k++) {
+                const int cell = (u < 9 ? 9 * u + k : u < 18 ? 9 * k + u - 9 : 27 * ((u - 18) / 3) + 3 * ((u - 18) % 3) + 9 * (k / 3) + k % 3);
+                if (solution[cell] < 1 || solution[cell] > 9)
+                    return false;
+                seen |= 1 << solution[cell];
+            }
+            if (seen != 0x3FE)
+                return false;
+        }
+        for (int c = 0; c < 81; c++)
+            if (clues[c] != 0 && clues[c] != solution[c])
+                return false;
+        return true;
+    }
+
+    void testSudokuFiles()
+    {
+        const String err = "***Sudoku::scanPuzzle(): ";
+        const String shown = readSudoku(SUDOKU_SAMPLE).show();
+        const String row9 = "53..7....6..195....98....6.8...6...34..8.3..17...2...6.6....28....419..5....8..79";
+
+        checkEqual(shown, SUDOKU_SAMPLE, "show() writes what readPuzzle() reads");
+        checkEqual(readSudoku(row9 + "\n").show(), shown, "the 81 cells on one line");
+        checkEqual(readSudoku("\xEF\xBB\xBF# a comment\r\n" + replaceAll(row9, ".", "0") + "\r\n\r\n").show(), shown,
+                   "a byte order mark, a comment, Windows line ends, 0 for an empty cell");
+        {
+            String lines{ };
+            for (int r = 0; r < 9; r++)
+                lines += "  " + row9.substr(9 * r, 9) + "\t\n";
+            checkEqual(readSudoku(lines).show(), shown, "nine lines of nine cells, with spaces and tabs");
+        }
+        checkEqual(sudokuError(replaceAll(SUDOKU_SAMPLE, "6 . . | 1", "6 x . | 1")), err + "line 2: \"x\" is not a digit or . (an empty cell)...\n", "a letter");
+        checkEqual(sudokuError("53..7....\xE2\x80\xA6" + row9.substr(9) + "\n"), err + "line 1: a character that is not a digit or . (an empty cell)...\n", "a character that is not ASCII");
+        checkEqual(sudokuError(row9 + "\n1\n"), err + "line 2: more than 81 cells...\n", "82 cells");
+        checkEqual(sudokuError(row9.substr(1) + "\n"), err + "the file has 80 cells, but a sudoku has 81...\n", "80 cells");
+        checkEqual(sudokuError(""), err + "the file has 0 cells, but a sudoku has 81...\n", "an empty file");
+        checkEqual(sudokuError(replaceAll(SUDOKU_SAMPLE, ". 9 8 | . . .", ". 9 8 | 5 . .")), err + "line 3: 5 at row 3, column 4 is already in its box (line 2)...\n", "a digit twice in a box");
+        checkEqual(sudokuError(replaceAll(SUDOKU_SAMPLE, "5 3 . | . 7 .", "5 3 . | . 7 3")), err + "line 1: 3 at row 1, column 6 is already in row 1 (line 1)...\n", "a digit twice in a row");
+        checkEqual(sudokuError(replaceAll(SUDOKU_SAMPLE, ". . . | . 8 . | . 7 9", ". . . | . 8 . | . 7 1")), err + "line 11: 1 at row 9, column 9 is already in column 9 (line 6)...\n", "a digit twice in a column");
+        checkEqual(sudokuError(String{ "\xFF\xFE" "5\0" "3\0", 6 }), err + "the file is UTF-16 text; save it as ANSI or UTF-8...\n", "a UTF-16 file");
+    }
+
+    void testSudokuVerdicts()
+    {
+        const Sudoku::Result sample = readSudoku(SUDOKU_SAMPLE).solve();
+        check(sample.verdict == Sudoku::Verdict::unique && sample.solutions.size() == 1 && digits(sample.solutions[0]) == SUDOKU_SAMPLE_SOLUTION
+              && sample.open_cells == 0 && sample.guesses == 0, "the sample: one solution, by singles alone");
+
+        // etc/sudoku2.txt: unique, but singles alone leave cells open.
+        const String hard = "4..57........41...2.........2.8.......3...5.8.5...3.17..6..94.3....1.9..7....8...";
+        const Sudoku::Result guessed = readSudoku(hard).solve();
+        check(guessed.verdict == Sudoku::Verdict::unique && guessed.solutions.size() == 1 && guessed.open_cells == 53 && guessed.guesses > 0
+              && digits(guessed.solutions[0]) == "461572839385941762279386145127865394643197528958423617816259473532714986794638251",
+              "a puzzle that needs guesses");
+
+        const Sudoku::Result empty = readSudoku(String(81, '.')).solve();
+        check(empty.verdict == Sudoku::Verdict::multiple && empty.solutions.size() == 2 && empty.solutions[0] != empty.solutions[1]
+              && solves(empty.solutions[0], Array<int>(81, 0)) && solves(empty.solutions[1], Array<int>(81, 0)), "the empty grid: two different solutions");
+
+        // No clue clashes, but the first row needs a 9 that its last column already has.
+        check(readSudoku("12345678.\n........9\n" + String(63, '.')).solve().verdict == Sudoku::Verdict::none, "no candidate left for a cell");
+        // No solution, and only the search finds out.
+        const Sudoku::Result none = readSudoku("360400000900200060050607800403506981000000300086010200000000610000050438000800009").solve();
+        check(none.verdict == Sudoku::Verdict::none && none.solutions.empty() && none.guesses > 0, "no solution, found by the search");
+
+        // The whole menu entry.
+        const String name = "build/sudoku test 1.txt";
+        std::ofstream{ name } << hard << '\n';
+        std::stringstream in{ "\"" + name + "\"\n" }, out{ };
+        std::streambuf *const old_in = std::cin.rdbuf(in.rdbuf());
+        std::streambuf *const old_out = std::cout.rdbuf(out.rdbuf());
+        scratch::sudoku();
+        std::cin.rdbuf(old_in);
+        std::cout.rdbuf(old_out);
+        check(out.str().find("4 6 1 | 5 7 2 | 8 3 9\n") != String::npos
+              && out.str().find("This is the only solution. Singles alone left 53 cells open; the search made ") != String::npos,
+              "menu #5 solves a file whose name has spaces:\n" + out.str());
+        std::remove(name.c_str());
+    }
+
+    // ---- The reference for sudoku: plain backtracking over the cells in order. ----
+
+    bool fits(const Array<int> &grid, const int cell, const int d)
+    {
+        const int r = cell / 9, c = cell % 9, br = r / 3 * 3, bc = c / 3 * 3;
+
+        for (int k = 0; k < 9; k++)
+            if (grid[9 * r + k] == d || grid[9 * k + c] == d || grid[9 * (br + k / 3) + bc + k % 3] == d)
+                return false;
+        return true;
+    }
+
+    void countPlain(Array<int> &grid, const int from, int &count)
+    {
+        int cell = from;
+
+        while (cell < 81 && grid[cell] != 0)
+            cell++;
+        if (cell == 81) {
+            count++;
+            return;
+        }
+        for (int d = 1; d <= 9 && count < 2; d++)
+            if (fits(grid, cell, d)) {
+                grid[cell] = d;
+                countPlain(grid, cell + 1, count);
+                grid[cell] = 0;
+            }
+    }
+
+    bool fill(Array<int> &grid, const int cell, std::mt19937 &rng) // a random full grid
+    {
+        int order[9] = { 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+
+        if (cell == 81)
+            return true;
+        std::shuffle(order, order + 9, rng);
+        for (const int d : order)
+            if (fits(grid, cell, d)) {
+                grid[cell] = d;
+                if (fill(grid, cell + 1, rng))
+                    return true;
+                grid[cell] = 0;
+            }
+        return false;
+    }
+
+    void testSudokuAgainstBacktracking()
+    {
+        std::mt19937 rng{ 20261222u };
+        int tried = 0, agreed = 0, mix[3] = { 0, 0, 0 };
+
+        for (int t = 0; t < 1500; t++) {
+            Array<int> grid(81, 0);
+            fill(grid, 0, rng);
+            const int clues = 30 + static_cast<int>(rng() % 30);
+            Array<int> order{ };
+            for (int c = 0; c < 81; c++)
+                order.push_back(c);
+            std::shuffle(order.begin(), order.end(), rng);
+            for (int k = clues; k < 81; k++)
+                grid[order[k]] = 0;
+            if (t % 3 == 0) // change a clue to a digit no clue of its row, column or box has: often no solution then
+                for (int k = 0; k < clues; k++) {
+                    const int cell = order[k], old = grid[cell];
+                    grid[cell] = 0;
+                    const int d = 1 + static_cast<int>(rng() % 9);
+                    if (d != old && fits(grid, cell, d)) {
+                        grid[cell] = d;
+                        break;
+                    }
+                    grid[cell] = old;
+                }
+
+            Array<int> work = grid;
+            int count = 0;
+            countPlain(work, 0, count);
+            const Sudoku::Verdict expected = (count == 0 ? Sudoku::Verdict::none : count == 1 ? Sudoku::Verdict::unique : Sudoku::Verdict::multiple);
+            const Sudoku::Result result = Sudoku{ grid }.solve();
+            bool ok = (result.verdict == expected && result.solutions.size() == static_cast<std::size_t>(count));
+            for (const Array<int> &solution : result.solutions)
+                ok = ok && solves(solution, grid);
+            if (ok && result.solutions.size() == 2)
+                ok = (result.solutions[0] != result.solutions[1]);
+            tried++;
+            agreed += ok ? 1 : 0;
+            mix[static_cast<int>(expected)]++;
+            if (!ok)
+                check(false, "the sudoku search disagrees with plain backtracking on " + digits(grid));
+        }
+        std::printf("sudoku: %d random puzzles with 30 to 59 clues (%d with one solution, %d with more, %d with none), %d agree\n",
+                    tried, mix[0], mix[1], mix[2], agreed);
+        check(tried == agreed, "every random sudoku agrees");
+    }
 }
 
 int main()
@@ -395,6 +623,9 @@ int main()
     testFileNames();
     testVerdicts();
     testAgainstBruteForce();
+    testSudokuFiles();
+    testSudokuVerdicts();
+    testSudokuAgainstBacktracking();
     std::printf("puzzle_test: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }
