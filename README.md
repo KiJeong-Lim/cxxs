@@ -249,22 +249,19 @@ Press any key...
 
 Where MeCapstone's version had its layout fixed at compile time and cut what did not fit, this one adapts:
 
-- The sections come from the display at run time: any width and height, and any number of sections in a row (16 columns in 2 sections are 8 + 8; 20 columns in 3 are 6 + 7 + 7).
+- The sections follow from the display, whatever its width and height, and from how many sections a row should have (16 columns in 2 sections are 8 + 8; 20 columns in 3 are 6 + 7 + 7).
 - An item too long for its section takes the next sections of the row. One too long for the rest of the row starts a row of its own, and wraps at spaces (`"ALL CELLS ARE RECOGNIZED"` no longer has to be cut by hand into `"ALL CELL"`, `"S ARE RE"`, `"COGNIZED"`).
 - A number never loses digits: it gives up decimals until it fits its section, and if even that is not enough, it keeps every decimal and takes more sections.
 - What does not fit on the screen comes in pages. A page stays up for a while (2 seconds unless set otherwise); after that, each new frame shows the next page.
 - Only the cells that changed are sent, and the display is never cleared, so it does not flicker, and a slow I2C LCD gets as few bytes as possible.
 
-On a board, connect the display by implementing `CharDisplay`. With the LiquidCrystal_I2C library MeCapstone used:
+The display is a template argument: any type with its size as `static constexpr int COLUMNS, ROWS` and a `put()` that shows text at a row and column. The buffers then have the display's own size, fixed at compile time, and `put()` is a plain call that the compiler can inline. With the LiquidCrystal_I2C library MeCapstone used:
 
 ```cpp
-class I2cLcd : public CharDisplay {
+struct I2cLcd {
+    static constexpr int COLUMNS = 16, ROWS = 2;
     LiquidCrystal_I2C &lcd;
-public:
-    explicit I2cLcd(LiquidCrystal_I2C &lcd) : lcd(lcd) { }
-    int columns() const override { return 16; }
-    int rows() const override { return 2; }
-    void put(int row, int column, const char *text, int size) override
+    void put(int row, int column, const char *text, int size)
     {
         lcd.setCursor(column, row);
         for (int i = 0; i < size; i++)
@@ -273,18 +270,33 @@ public:
 };
 
 I2cLcd display{ lcd };
-LcdScreen screen{ display };   // 2 sections a row, 2 seconds a page
+LcdScreen<I2cLcd> screen{ display };   // 2 sections a row, 2 seconds a page
 
 void showCharging()
 {
-    LcdPrinter lcd{ screen };
+    LcdPrinter<I2cLcd> lcd{ screen };   // a frame of two screenfuls; LcdPrinter<I2cLcd, 6> for 6 rows
     lcd.print("B1=");
-    lcd.println(cellV[0]);     // "B1=3.80"
+    lcd.println(cellV[0]);              // "B1=3.80"
     // ...
 }
 ```
 
-The printer is all in the header and needs nothing but `os.millis()` from the hardware layer (`ConsoleLcd`, the display of menu `#6`, also uses `os.write()`). It uses no heap and only C headers, and builds with avr-gcc for an Arduino Uno. Its buffers are sized for displays up to 40x4 and frames of 8 rows; for a 16x2 LCD on a Uno, define `LCD_MAX_COLUMNS=16`, `LCD_MAX_ROWS=2` and `LCD_MAX_LINES=4` (in every file that includes it): an `LcdPrinter` then takes 147 bytes of stack and an `LcdScreen` 53 bytes.
+A type that is not a display gets one error, `a display needs static COLUMNS and ROWS, and put(int row, int column, const char *text, int size)`, rather than pages of template errors.
+
+A template is compiled again for each display it is used with, so only what is small or depends on the display is in one: `LcdScreen`, which calls `put()`, and a thin `LcdPrinter`, which holds the buffers. The printing and the layout are in its base class `LcdPrinterBase`, and the number formats in `LcdFormat`, compiled once for every display. Code that prints can do the same by taking an `LcdPrinterBase &`:
+
+```cpp
+void printCharging(LcdPrinterBase &lcd)   // one copy, for the 16x2 LCD and any other
+{
+    lcd.print("B1=");
+    lcd.println(cellV[0]);
+    // ...
+}
+```
+
+For an Arduino Uno (avr-gcc 7.3, `-Os`), a program that shows MeCapstone's charging screen on a 16x2 LCD takes 6,226 bytes of flash, nearly all of it the printer and the floating-point and 64-bit arithmetic its number formats need; a second display type of another size adds 956 bytes. An `LcdPrinter<I2cLcd>` takes 189 bytes of stack, its buffers included, and an `LcdScreen<I2cLcd>` 49 bytes.
+
+The printer is all in the header and needs nothing but `os.millis()` from the hardware layer (`ConsoleLcd`, the display of menu `#6`, also uses `os.write()`). It uses no heap and only C headers, and builds with avr-gcc for an Arduino Uno.
 
 ## Console IO
 
