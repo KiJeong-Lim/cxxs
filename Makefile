@@ -1,0 +1,79 @@
+# Builds for Linux/macOS terminals (or MSYS2 on Windows) and the host tests of the IO
+# layer. Dev-C++ users can keep their own project; nothing here is needed for it.
+#   make         build/cxxs, using the terminal backend (src/cscratch_posix.c)
+#   make test    build and run tests/io_test and tests/board_test
+#   make clean
+
+CC ?= cc
+CXX ?= c++
+CFLAGS ?= -std=c11 -O2 -Wall -Wextra
+CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra
+BUILD := build
+
+HEADERS := $(wildcard src/*.h src/*.hpp)
+PROGRAM_OBJECTS := $(patsubst src/%,$(BUILD)/program/%.o,$(wildcard src/*.c src/*.cpp))
+IO_TEST_OBJECTS := $(addprefix $(BUILD)/fake/,io.cpp.o cscratch.c.o io_test.cpp.o fake_os.c.o)
+BOARD_TEST_OBJECTS := $(addprefix $(BUILD)/board/,io.cpp.o cscratch.c.o cscratch_board.c.o board_test.cpp.o fake_board.c.o)
+
+.PHONY: all test clean
+
+all: $(BUILD)/cxxs
+
+test: $(BUILD)/io_test $(BUILD)/board_test
+	$(BUILD)/io_test
+	$(BUILD)/board_test
+
+$(BUILD)/cxxs: $(PROGRAM_OBJECTS)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+$(BUILD)/io_test: $(IO_TEST_OBJECTS)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+$(BUILD)/board_test: $(BOARD_TEST_OBJECTS)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+$(BUILD)/program/%.c.o: src/%.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/program/%.cpp.o: src/%.cpp $(HEADERS)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+# io_test: SCRATCH_FAKE_OS replaces the console with the scripted one in tests/fake_os.c.
+$(BUILD)/fake/%.c.o: src/%.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DSCRATCH_FAKE_OS -c $< -o $@
+
+$(BUILD)/fake/%.cpp.o: src/%.cpp $(HEADERS)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -DSCRATCH_FAKE_OS -c $< -o $@
+
+$(BUILD)/fake/%.c.o: tests/%.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DSCRATCH_FAKE_OS -Isrc -c $< -o $@
+
+$(BUILD)/fake/%.cpp.o: tests/%.cpp $(HEADERS)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -DSCRATCH_FAKE_OS -Isrc -c $< -o $@
+
+# board_test: the board backend, built as for a board, with the board functions from
+# tests/fake_board.c.
+$(BUILD)/board/%.c.o: src/%.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DSCRATCH_BOARD -c $< -o $@
+
+$(BUILD)/board/%.cpp.o: src/%.cpp $(HEADERS)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -DSCRATCH_BOARD -c $< -o $@
+
+$(BUILD)/board/%.c.o: tests/%.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DSCRATCH_BOARD -Isrc -c $< -o $@
+
+$(BUILD)/board/%.cpp.o: tests/%.cpp $(HEADERS)
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -DSCRATCH_BOARD -Isrc -c $< -o $@
+
+clean:
+	rm -rf $(BUILD)
