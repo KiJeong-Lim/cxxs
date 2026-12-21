@@ -3,6 +3,7 @@
 // scripted ones in fake_board.c. Run with `make test`.
 
 #include "io.hpp"
+#include "pprinters.hpp"
 
 #include <cstdio>
 #include <string>
@@ -71,6 +72,27 @@ int main()
     board_test_receive("x", 1);
     press_any_key();
     check(sent().find("Press any key...\r\n") != std::string::npos, "press_any_key() uses the board console");
+
+    // The LCD printer on the board: pages turn on board_millis(), and ConsoleLcd draws
+    // on the board console.
+    ConsoleLcd display{ 16, 2 };
+    LcdScreen screen{ display, 2, 1000 };
+    for (int frame = 0; frame < 2; frame++) {
+        {
+            LcdPrinter lcd{ screen };
+            lcd.println("B1=3.80");
+            lcd.println(" 75.00%");
+            lcd.println("B2=3.79");
+            lcd.println(" 74.00%");
+            lcd.print("I=");
+            lcd.println(1.23);
+        }
+        if (frame == 0)
+            board_test_advance(1000);
+    }
+    display.draw();
+    check(sent().find("+----------------+\r\n|I=1.23          |\r\n|                |\r\n") != std::string::npos,
+          "the LCD printer turns pages on the board's clock and draws on its console");
 
     std::printf("board_test: %s\n", failures == 0 ? "all checks passed" : "FAILED");
     return failures == 0 ? 0 : 1;
