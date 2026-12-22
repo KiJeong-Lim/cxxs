@@ -398,6 +398,8 @@ String FifteenPuzzle::show() const
 {
     std::stringstream res{ };
 
+    if (tiles.size() != static_cast<std::size_t>(CELLS))
+        throw Exception{ "***FifteenPuzzle::show(): puzzle ill-formed...\n" };
     for (int r = 0; r < SIDE; r++) {
         for (int c = 0; c < SIDE; c++) {
             const int tile = tiles[r * SIDE + c];

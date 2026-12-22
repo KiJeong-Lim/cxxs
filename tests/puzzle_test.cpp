@@ -4,6 +4,7 @@
 //     Windows line ends, spaces, blank lines) and the message, with its line, for each
 //     mistake;
 //   - scratch::askFileName(): spaces and quotes;
+//   - show() for a puzzle with too few cells, and MaxHeap with values that throw;
 //   - the nonogram verdicts (unique, more than one, none, and classic mode's "cannot
 //     solve") and the text the menu prints for each, and the same for sudoku;
 //   - the nonogram search against a brute-force count of the solutions of thousands of
@@ -11,6 +12,7 @@
 //     the sudoku search against a plain backtracking count on random puzzles.
 
 #include "scratch.hpp"
+#include "maxheap.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -161,6 +163,72 @@ namespace
         std::cin.rdbuf(old_in);
         std::cout.rdbuf(old_out);
         return name;
+    }
+
+    template <typename PUZZLE>
+    String showError(const PUZZLE &puzzle)
+    {
+        try {
+            puzzle.show();
+            return "(no error)";
+        }
+        catch (const typename PUZZLE::Exception &e) {
+            return e.what();
+        }
+    }
+
+    void testShow() // of puzzles that are not from a file, with too few cells to show
+    {
+        checkEqual(showError(FifteenPuzzle{ { 1, 2, 3 } }), "***FifteenPuzzle::show(): puzzle ill-formed...\n", "a 15-puzzle of 3 cells");
+        checkEqual(showError(Sudoku{ { 1, 2, 3 } }), "***Sudoku::show(): puzzle ill-formed...\n", "a sudoku of 3 cells");
+        checkEqual(showError(Sudoku{ Array<int>(81, 0) }), "(no error)", "an empty sudoku");
+    }
+
+    struct Fragile { // a value whose assignment throws once, after `left` more of them
+        static int left;
+        int value;
+        Fragile(const int value)
+            : value{ value }
+        {
+        }
+        Fragile(const Fragile &other) = default;
+        Fragile &operator=(const Fragile &other)
+        {
+            if (left-- == 0)
+                throw std::runtime_error{ "from an assignment" };
+            value = other.value;
+            return *this;
+        }
+    };
+
+    int Fragile::left = -1;
+
+    // Whichever assignment of a push() or a pop() throws first, the heap must be as before.
+    void testHeap()
+    {
+        for (int step = 0; step < 2; step++) {
+            MaxHeap<Fragile, 4> heap{ [](const Fragile &a, const Fragile &b) { return a.value > b.value; }, Fragile{ -1 } };
+            String res{ };
+            bool threw = false;
+
+            for (const int value : { 2, 3, 1 })
+                heap.push(Fragile{ value });
+            Fragile::left = 0;
+            try {
+                if (step == 0)
+                    heap.push(Fragile{ 4 });
+                else
+                    heap.pop();
+            }
+            catch (const std::runtime_error &) {
+                threw = true;
+            }
+            Fragile::left = -1;
+            while (!heap.isEmpty())
+                res += IntegerHelper::showIntegers({ heap.pop().value }) + " ";
+            checkEqual(res, "3 2 1 ", step == 0 ? "a push() that throws adds nothing to a heap" : "a pop() that throws takes nothing from it");
+            check(threw, "the assignment throws");
+        }
     }
 
     void testFileNames()
@@ -632,6 +700,8 @@ int main()
 {
     testNonogramFiles();
     testFifteenFiles();
+    testShow();
+    testHeap();
     testFileNames();
     testVerdicts();
     testAgainstBruteForce();

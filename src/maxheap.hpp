@@ -54,8 +54,8 @@ public:
         if (isFull())
             return false;
         else {
+            _elems[_size] = new_elem; // before the heap grows: it may throw
             Nat i = _size++;
-            _elems[i] = new_elem;
             while (i > 0 && _greater_than(_elems[i], _elems[(i - 1) / 2])) {
                 std::swap(_elems[i], _elems[(i - 1) / 2]);
                 i = (i - 1) / 2;
@@ -76,10 +76,10 @@ public:
             throw std::out_of_range{ "the heap is empty\n" };
         else {
             const ELEM res = _elems[0];
+            _elems[0] = _elems[_size - 1]; // before the heap shrinks: it may throw
             _size--;
-            _elems[0] = _elems[_size];
-            _elems[_size] = _default_value;
             heapify(0);
+            _elems[_size] = _default_value;
             return res;
         }
     }

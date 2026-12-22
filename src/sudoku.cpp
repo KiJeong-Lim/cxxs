@@ -344,6 +344,8 @@ String Sudoku::show(const Array<int> &cells)
 {
     std::stringstream res{ };
 
+    if (cells.size() != static_cast<std::size_t>(CELLS))
+        throw Exception{ "***Sudoku::show(): puzzle ill-formed...\n" };
     for (int r = 0; r < SIDE; r++) {
         if (r == 3 || r == 6)
             res << "------+-------+------\n";
