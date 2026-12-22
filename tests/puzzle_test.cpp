@@ -13,12 +13,15 @@
 #include "scratch.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <random>
+#include <type_traits>
 
 namespace
 {
     typedef Nonogram::Solver Solver;
+    static_assert(!std::is_constructible<Solver, const Array<Array<int>> &, const Array<Array<int>> &, Solver::Mode>::value, "only mkSolver() makes a solver, as it checks the clues");
     typedef Solver::Verdict Verdict;
     typedef Solver::Mode Mode;
 
@@ -117,6 +120,9 @@ namespace
         checkEqual(nonogramError("rows\n1\n2,2\ncols\n1\nend\n"), err + "line 3: \"2,2\" is not a block length...\n", "a comma");
         checkEqual(nonogramError("rows\n1\n2 x\ncols\n1\nend\n"), err + "line 3: \"x\" is not a block length...\n", "a letter");
         checkEqual(nonogramError("rows\n1\n-1\ncols\n1\nend\n"), err + "line 3: a block length cannot be negative...\n", "a negative length");
+        checkEqual(nonogramError("rows\n2147483647\ncols\n1\nend\n"), err + "line 2: row 1 needs 2147483647 cells, but a row has 1...\n", "the longest block an int can hold");
+        checkEqual(nonogramError("rows\n2147483647 2147483647\ncols\n2147483647 2147483647\nend\n"), err + "line 2: row 1 needs 4294967295 cells, but a row has 1...\n", "a clue too long for an int");
+        check(!Nonogram{ { { INT_MAX, INT_MAX } }, { { INT_MAX, INT_MAX } } }.isWellFormed(), "the same puzzle without a file");
         checkEqual(nonogramError("rows\n1\n0 2\ncols\n1\nend\n"), err + "line 3: 0 must stand alone: it is the clue of a line with no black cells...\n", "0 with other numbers");
         checkEqual(nonogramError("rows\n99999999999\ncols\n1\nend\n"), err + "line 2: \"99999999999\" is not a block length...\n", "a number too large for int");
         checkEqual(nonogramError("1\n2\n"), err + "the file has no line \"rows\"...\n", "no rows");
@@ -352,6 +358,11 @@ namespace
             const Verdict expected = (found.empty() ? Verdict::none : found.size() == 1 ? Verdict::unique : Verdict::multiple);
             bool ok = (verdict == expected);
 
+            // A solver can run again, with the same answer.
+            const Array<Array<Solver::Cell>> solutions = fast.solutions();
+            const std::size_t guesses = fast.guessCount();
+            ok = ok && fast.run() == verdict && fast.solutions() == solutions && fast.guessCount() == guesses;
+
             // Every board reported must be a solution, and two of them must differ.
             for (const Array<Solver::Cell> &board : fast.solutions()) {
                 for (int i = 0; i < m && ok; i++) {
@@ -374,6 +385,7 @@ namespace
             std::stringstream again{ text };
             Solver classic = Nonogram::readPuzzle(again).mkSolver(Mode::classic);
             const Verdict line_logic = classic.run();
+            ok = ok && classic.run() == line_logic && classic.solutions().size() == (line_logic == Verdict::unique ? 1u : 0u);
             if (line_logic == Verdict::unique)
                 ok = ok && expected == Verdict::unique && classic.solutions()[0] == fast.solutions()[0];
             else if (line_logic != Verdict::unknown)
