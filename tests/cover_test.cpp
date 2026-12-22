@@ -2,6 +2,8 @@
 //   - src/exactcover.hpp: an example of Knuth's, problems without items or options, options
 //     that are refused, stopping early, the n queens, and random small problems against a
 //     search over every set of options;
+//   - the same problems before and after a search in which visit throws, solves, copies or
+//     extends the problem, or an allocation fails, and a solution of very many options;
 //   - the same engine as a second sudoku solver, against Sudoku::solve();
 //   - pentomino files: what the parser accepts and the message, with its line, for each
 //     mistake;
@@ -12,11 +14,20 @@
 #include "exactcover.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <new>
 #include <random>
 #include <set>
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/resource.h>
+#define HAS_STACK_LIMIT
+#endif
+
+extern long int allocations_left; // in fake_new.cpp: before the one that fails; negative: none does
 
 namespace
 {
@@ -115,9 +126,19 @@ namespace
         checkEqual(refusal(strict, { 0, 1, 0 }), "ExactCover: an option with the same item twice", "an item twice in an option");
         checkEqual(refusal(strict, { 0, 3 }), "ExactCover: an option with an item that does not exist", "an item that does not exist");
         checkEqual(refusal(strict, { -1 }), "ExactCover: an option with an item that does not exist", "a negative item");
+        checkEqual(refusal(strict, { INT_MAX }), "ExactCover: an option with an item that does not exist", "the largest int as an item");
         strict.addOption({ 0, 1 });
         strict.addOption({ 1, 0, 2 });
         check(solutionsOf(strict, repeated) == Solutions{ { 0 }, { 1 } }, "a refused option leaves no trace");
+
+        String too_many = "(no error)";
+        try {
+            ExactCover{ INT_MAX, INT_MAX };
+        }
+        catch (const std::length_error &e) {
+            too_many = e.what();
+        }
+        checkEqual(too_many, "ExactCover: too many items", "more items than an int can count");
 
         // Stopping at the k-th solution must leave the problem fit for another search.
         for (int stop = 1; stop <= 3; stop++) {
@@ -132,6 +153,188 @@ namespace
         const std::size_t QUEENS[] = { 1, 0, 0, 2, 10, 4, 40, 92, 352 };
         for (int n = 1; n <= 9; n++)
             check(queens(n) == QUEENS[n - 1], "the queens on a board of side " + IntegerHelper::showIntegers({ n }));
+    }
+
+    Array<Array<int>> inOrder(ExactCover &problem) // the solutions, in the order they are found
+    {
+        Array<Array<int>> res{ };
+
+        problem.solve([&](const Array<int> &options) {
+            res.push_back(options);
+            return true;
+        });
+        return res;
+    }
+
+    // visit may throw or use the problem it is given a solution of, and an allocation may
+    // fail. Whatever happens in a search, the problem must be as it was before.
+    void testExactCoverStaysIntact()
+    {
+        // The smallest case: one item, one option.
+        ExactCover smallest{ 1 };
+        String caught{ };
+        smallest.addOption({ 0 });
+        try {
+            smallest.solve([](const Array<int> &) -> bool { throw std::runtime_error{ "from visit" }; });
+        }
+        catch (const std::runtime_error &e) {
+            caught = e.what();
+        }
+        checkEqual(caught, "from visit", "an exception gets out of solve()");
+        check(inOrder(smallest) == Array<Array<int>>{ { 0 } }, "and the next search finds the solution, not an empty one");
+
+        std::mt19937 rng{ 20261222u };
+        int tried = 0, thrown = 0, nested = 0, copied = 0, grown = 0, failed = 0, failed_options = 0;
+        bool ok = true;
+
+        while (tried < 300) {
+            const int primary = 1 + static_cast<int>(rng() % 6), secondary = static_cast<int>(rng() % 3);
+            ExactCover problem{ primary, secondary }, larger{ primary, secondary };
+            Array<int> extra{ };
+
+            for (int k = 4 + static_cast<int>(rng() % 12); k > 0; k--) {
+                Array<int> option{ };
+                for (int i = 0; i < primary + secondary; i++)
+                    if (rng() % 3 == 0)
+                        option.push_back(i);
+                if (option.empty())
+                    continue;
+                larger.addOption(option);
+                if (k > 1)
+                    problem.addOption(option);
+                else
+                    extra = option;
+            }
+
+            const Array<Array<int>> solutions = inOrder(problem);
+            const std::size_t choices = problem.choices(), size = solutions.size();
+            const auto intact = [&](ExactCover &p) { return inOrder(p) == solutions && p.choices() == choices; };
+
+            if (solutions.empty() || extra.empty())
+                continue;
+            tried++;
+            for (std::size_t stop = 1; stop <= std::min<std::size_t>(size, 4); stop++) { // at the first visits, one after another
+                std::size_t seen = 0, so_far = 0;
+                problem.solve([&](const Array<int> &) {
+                    so_far = problem.choices();
+                    return ++seen < stop;
+                });
+                ok = ok && seen == stop && problem.choices() == so_far && intact(problem);
+                for (const bool throws : { false, true }) { // the same, but visit solves the problem before it ends the search
+                    seen = 0;
+                    try {
+                        problem.solve([&](const Array<int> &) -> bool {
+                            if (++seen < stop)
+                                return true;
+                            ok = ok && intact(problem);
+                            if (throws)
+                                throw std::runtime_error{ "from visit" };
+                            return false;
+                        });
+                        ok = ok && !throws;
+                    }
+                    catch (const std::runtime_error &) {
+                        ok = ok && throws;
+                        thrown++;
+                    }
+                    ok = ok && seen == stop && problem.choices() == so_far && intact(problem);
+                }
+            }
+
+            Array<ExactCover> copies{ };
+            Array<Array<int>> seen{ };
+            problem.solve([&](const Array<int> &options) { // solves the problem again, and copies it
+                nested++;
+                ok = ok && intact(problem);
+                copies.push_back(problem);
+                seen.push_back(options);
+                return true;
+            });
+            ok = ok && seen == solutions && problem.choices() == choices && intact(problem);
+            for (ExactCover &copy : copies) {
+                copied++;
+                ok = ok && intact(copy);
+            }
+
+            ExactCover growing = problem;
+            seen.clear();
+            growing.solve([&](const Array<int> &options) { // gives it one more option, for the next search
+                if (seen.empty())
+                    growing.addOption(extra);
+                seen.push_back(options);
+                return true;
+            });
+            grown++;
+            ok = ok && seen == solutions && inOrder(growing) == inOrder(larger) && growing.choices() == larger.choices();
+
+            for (long int step = 0; ; step++) { // each allocation of a search in turn
+                bool threw = false;
+                allocations_left = step;
+                try {
+                    problem.solve([](const Array<int> &) { return true; });
+                }
+                catch (const std::bad_alloc &) {
+                    threw = true;
+                }
+                allocations_left = -1;
+                if (!threw)
+                    break;
+                failed++;
+                ok = ok && problem.choices() <= choices && intact(problem);
+            }
+        }
+        for (int count = 0; count < 100; count++) { // addOption(), with more and more room left in its arrays
+            const Array<int> option{ 2, 0, 1 };
+            ExactCover problem{ 3 };
+            for (int k = 0; k < count; k++)
+                problem.addOption({ k % 3 });
+            const Array<Array<int>> solutions = inOrder(problem);
+            bool threw = false;
+            allocations_left = 0;
+            try {
+                problem.addOption(option);
+            }
+            catch (const std::bad_alloc &) {
+                threw = true;
+            }
+            allocations_left = -1;
+            if (threw) {
+                failed_options++;
+                ok = ok && problem.optionCount() == count && inOrder(problem) == solutions;
+            }
+        }
+        std::printf("exact cover: %d problems intact after %d exceptions, %d searches inside a visit, %d copies and %d options made in one, and %d failed allocations\n",
+                    tried, thrown, nested, copied, grown, failed + failed_options);
+        check(ok, "no search changes the problem, however it ends");
+        check(thrown > 300 && nested > 300 && failed > 300 && failed_options > 5, "there are enough of each");
+    }
+
+    // The search must not use the stack for each option of a solution: here there are
+    // 20000, and the stack may not grow past 1 MB.
+    void testDeepSolution()
+    {
+        ExactCover problem{ 20000 };
+        std::size_t size = 0;
+
+        for (int i = 0; i < 20000; i++)
+            problem.addOption({ i });
+#ifdef HAS_STACK_LIMIT
+        struct rlimit usual, small;
+        const bool limited = (getrlimit(RLIMIT_STACK, &usual) == 0);
+        small = usual;
+        small.rlim_cur = 1024 * 1024;
+        if (limited)
+            setrlimit(RLIMIT_STACK, &small);
+#endif
+        problem.solve([&](const Array<int> &options) {
+            size = options.size();
+            return true;
+        });
+#ifdef HAS_STACK_LIMIT
+        if (limited)
+            setrlimit(RLIMIT_STACK, &usual);
+#endif
+        check(size == 20000, "a solution of 20000 options");
     }
 
     void testExactCoverAgainstBruteForce()
@@ -728,6 +931,8 @@ namespace
 int main()
 {
     testExactCover();
+    testExactCoverStaysIntact();
+    testDeepSolution();
     testExactCoverAgainstBruteForce();
     testSudokuAsExactCover();
     testFiles();

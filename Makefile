@@ -17,7 +17,7 @@ IO_TEST_OBJECTS := $(addprefix $(BUILD)/fake/,io.cpp.o cscratch.c.o io_test.cpp.
 LCD_TEST_OBJECTS := $(addprefix $(BUILD)/fake/,io.cpp.o cscratch.c.o lcd_test.cpp.o fake_os.c.o)
 BOARD_TEST_OBJECTS := $(addprefix $(BUILD)/board/,io.cpp.o cscratch.c.o cscratch_board.c.o board_test.cpp.o fake_board.c.o)
 PUZZLE_TEST_OBJECTS := $(filter-out $(BUILD)/program/main.cpp.o,$(PROGRAM_OBJECTS)) $(BUILD)/tests/puzzle_test.cpp.o
-COVER_TEST_OBJECTS := $(filter-out $(BUILD)/program/main.cpp.o,$(PROGRAM_OBJECTS)) $(BUILD)/tests/cover_test.cpp.o
+COVER_TEST_OBJECTS := $(filter-out $(BUILD)/program/main.cpp.o,$(PROGRAM_OBJECTS)) $(addprefix $(BUILD)/tests/,cover_test.cpp.o fake_new.cpp.o)
 
 .PHONY: all test clean
 
@@ -56,7 +56,8 @@ $(BUILD)/program/%.cpp.o: src/%.cpp $(HEADERS)
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# puzzle_test and cover_test: the program without main.cpp, and the test.
+# puzzle_test and cover_test: the program without main.cpp, and the test. cover_test also
+# has an operator new that can fail, in tests/fake_new.cpp.
 $(BUILD)/tests/%.cpp.o: tests/%.cpp $(HEADERS)
 	@mkdir -p $(@D)
 	$(CXX) $(CXXFLAGS) -Isrc -c $< -o $@

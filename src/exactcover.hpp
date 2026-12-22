@@ -3,6 +3,9 @@
 
 #include "scratch.hpp"
 
+#include <algorithm>
+#include <climits>
+
 // Exact cover, by Algorithm X with dancing links (Knuth, The Art of Computer Programming,
 // volume 4B, section 7.2.2.1).
 //
@@ -27,22 +30,22 @@
 //     nodes[x.up].down = x.down, nodes[x.down].up = x.up
 //     nodes[x.up].down = x,      nodes[x.down].up = x
 // It can be put back because it keeps its own links while it is out. So undoing a choice
-// is as cheap as making it, and nothing is ever copied.
+// is as cheap as making it.
+//
+// Each search changes a copy of the links, made once when it starts, and never the
+// problem itself. So nobody sees a problem with some of its items covered, and it does not
+// matter how a search ends.
 class ExactCover {
 public:
     explicit ExactCover(int primary, int secondary = 0);
     int addOption(const Array<int> &option); // returns the option's number, counting from 0
     int optionCount(void) const;
     // Calls visit(options) for each solution, with the numbers of its options, until it
-    // returns false or there are no more.
+    // returns false or there are no more. visit may throw, which ends the search, and may
+    // use the problem: copy it, solve it, or add options to it for later searches.
     template <typename VISIT>
-    void solve(VISIT visit)
-    {
-        choice_count = 0;
-        chosen.clear();
-        search(visit);
-    }
-    std::size_t choices(void) const; // the options that the last solve() tried
+    void solve(VISIT visit);
+    std::size_t choices(void) const; // the options that the last solve() tried; in visit, so far
 private:
     struct Item {      // items[i + 1] is item i; items[0] heads the primary items left to cover
         int left;
@@ -59,12 +62,11 @@ private:
     };
     Array<Item> items;
     Array<Node> nodes;
-    Array<int> chosen; // the options of the partial solution
     std::size_t choice_count;
-    template <typename VISIT>
-    bool search(VISIT &visit); // false once a visit has returned false
     int fewestOptions(void) const;
     int optionOf(int node) const;
+    void choose(int node);
+    void takeBack(int node);
     void cover(int item);
     void uncover(int item);
     void hide(int node);
@@ -72,10 +74,12 @@ private:
 };
 
 inline ExactCover::ExactCover(const int primary, const int secondary)
-    : items{ }, nodes{ }, chosen{ }, choice_count{ 0 }
+    : items{ }, nodes{ }, choice_count{ 0 }
 {
     if (primary < 0 || secondary < 0)
         throw std::invalid_argument{ "ExactCover: a negative number of items" };
+    if (secondary > INT_MAX - 2 - primary) // the nodes that every problem has are two more
+        throw std::length_error{ "ExactCover: too many items" };
 
     const int count = primary + secondary;
 
@@ -93,10 +97,10 @@ inline ExactCover::ExactCover(const int primary, const int secondary)
 inline int ExactCover::addOption(const Array<int> &option)
 {
     const int number = optionCount();
-    const int first = static_cast<int>(nodes.size());
+    const int first = static_cast<int>(nodes.size()), count = static_cast<int>(items.size()) - 1;
 
     for (std::size_t k = 0; k < option.size(); k++) {
-        if (option[k] < 0 || option[k] + 1 >= static_cast<int>(items.size()))
+        if (option[k] < 0 || option[k] >= count)
             throw std::invalid_argument{ "ExactCover: an option with an item that does not exist" };
         for (std::size_t l = 0; l < k; l++)
             if (option[l] == option[k])
@@ -104,6 +108,13 @@ inline int ExactCover::addOption(const Array<int> &option)
     }
     if (option.empty())
         throw std::invalid_argument{ "ExactCover: an option without items" };
+
+    const std::size_t size = nodes.size() + option.size() + 1;
+
+    if (size > static_cast<std::size_t>(INT_MAX))
+        throw std::length_error{ "ExactCover: too many options" };
+    if (size > nodes.capacity()) // now, as nothing may fail once the lists begin to change
+        nodes.reserve(std::max(size, 2 * nodes.capacity()));
     for (const int i : option) { // at the end of its item's list
         const int x = static_cast<int>(nodes.size()), head = i + 1;
         nodes.push_back(Node{ head, nodes[head].up, head });
@@ -126,37 +137,53 @@ inline std::size_t ExactCover::choices() const
     return choice_count;
 }
 
+// Algorithm X without recursion, so that a solution may have any number of options.
+// `path` has a node for each item chosen so far, in the item's list: the option being
+// tried, or the head of the list when none is.
 template <typename VISIT>
-bool ExactCover::search(VISIT &visit)
+void ExactCover::solve(VISIT visit)
 {
-    bool going = true;
-
-    if (items[0].right == 0) // every primary item is covered
-        return visit(static_cast<const Array<int> &>(chosen));
-
-    const int item = fewestOptions();
-
-    cover(item);
-    for (int x = nodes[item].down; x != item && going; x = nodes[x].down) {
-        choice_count++;
-        chosen.push_back(optionOf(x));
-        for (int y = x + 1; y != x; ) { // the option's other items, round from x to x
-            if (nodes[y].item <= 0)
-                y = nodes[y].up;
-            else
-                cover(nodes[y++].item);
+    struct Count { // for choices(): right however the search ends, and if visit solved the problem too
+        std::size_t &result;
+        std::size_t tried;
+        ~Count()
+        {
+            result = tried;
         }
-        going = search(visit);
-        for (int y = x - 1; y != x; ) { // the same items in the opposite order
-            if (nodes[y].item <= 0)
-                y = nodes[y].down;
-            else
-                uncover(nodes[y--].item);
+    } count{ choice_count, 0 };
+    ExactCover work{ *this };
+    const int heads = static_cast<int>(items.size()); // the nodes below this one head lists
+    Array<int> path{ }, chosen{ };                    // chosen: the options of the partial solution
+
+    for (;;) {
+        if (work.items[0].right != 0) { // a primary item is left to cover
+            path.push_back(work.fewestOptions());
+            work.cover(path.back());
         }
-        chosen.pop_back();
+        else {
+            choice_count = count.tried;
+            if (!visit(static_cast<const Array<int> &>(chosen)))
+                return;
+        }
+        for (;;) { // to the next option: of the last item or, if it has no more, of the one before
+            if (path.empty())
+                return;
+            int &x = path.back();
+            if (x >= heads) {
+                work.takeBack(x);
+                chosen.pop_back();
+            }
+            x = work.nodes[x].down;
+            if (x >= heads) {
+                count.tried++;
+                chosen.push_back(work.optionOf(x));
+                work.choose(x);
+                break;
+            }
+            work.uncover(x);
+            path.pop_back();
+        }
     }
-    uncover(item);
-    return going;
 }
 
 inline int ExactCover::fewestOptions() const // the first item of those with the fewest
@@ -174,6 +201,27 @@ inline int ExactCover::optionOf(int node) const
     while (nodes[node].item > 0)
         node++;
     return -nodes[node].item - 1;
+}
+
+// Covers the other items of the option that the node is in, going round it from the node.
+inline void ExactCover::choose(const int node)
+{
+    for (int y = node + 1; y != node; ) {
+        if (nodes[y].item <= 0)
+            y = nodes[y].up;
+        else
+            cover(nodes[y++].item);
+    }
+}
+
+inline void ExactCover::takeBack(const int node) // undoes choose(), last step first
+{
+    for (int y = node - 1; y != node; ) {
+        if (nodes[y].item <= 0)
+            y = nodes[y].down;
+        else
+            uncover(nodes[y--].item);
+    }
 }
 
 // Takes the item off the list of those left to cover, and its options out of the lists of
