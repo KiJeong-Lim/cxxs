@@ -1,7 +1,7 @@
 [Project]
 FileName=cxxs.dev
 Name=cxxs
-UnitCount=15
+UnitCount=16
 Type=1
 Ver=2
 ObjFiles=
@@ -192,6 +192,16 @@ BuildCmd=
 
 [Unit15]
 FileName=cscratch_posix.c
+CompileCpp=1
+Folder=
+Compile=1
+Link=1
+Priority=1000
+OverrideBuildCmd=0
+BuildCmd=
+
+[Unit16]
+FileName=exactcover.hpp
 CompileCpp=1
 Folder=
 Compile=1
