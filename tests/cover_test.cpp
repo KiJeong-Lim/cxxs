@@ -1,13 +1,20 @@
-// Host tests of the exact cover engine. Run with `make test`.
+// Host tests of the exact cover engine and the pentomino solver. Run with `make test`.
 //   - src/exactcover.hpp: an example of Knuth's, problems without items or options, options
 //     that are refused, stopping early, the n queens, and random small problems against a
 //     search over every set of options;
-//   - the same engine as a second sudoku solver, against Sudoku::solve().
+//   - the same engine as a second sudoku solver, against Sudoku::solve();
+//   - pentomino files: what the parser accepts and the message, with its line, for each
+//     mistake;
+//   - published numbers of solutions for well-known boards;
+//   - random small boards, many of them symmetric or with letters given, against a plain
+//     search that grows the pieces cell by cell.
 
 #include "exactcover.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
+#include <map>
 #include <random>
 #include <set>
 
@@ -255,6 +262,467 @@ namespace
                     tried, mix[1], mix[2], mix[0], agreed);
         check(tried == agreed, "the exact cover engine and Sudoku::solve() agree");
     }
+
+    // ---- Pentomino files ----
+
+    Pentomino read(const String &text)
+    {
+        std::stringstream in{ text };
+        return Pentomino::readPuzzle(in);
+    }
+
+    String fileError(const String &text)
+    {
+        try {
+            read(text);
+            return "(no error)";
+        }
+        catch (const Pentomino::Exception &e) {
+            return e.what();
+        }
+    }
+
+    void testFiles()
+    {
+        const String err = "***Pentomino::scanPuzzle(): ";
+        const String shown = ". . . .\n. * X .\n. . . *\n";
+
+        checkEqual(read("....\n.*X.\n...*\n").show(), shown, "a board");
+        checkEqual(read(shown).show(), shown, "readPuzzle() reads what show() writes");
+        checkEqual(read("\xEF\xBB\xBF# a comment\r\n\r\n ....\r\n#...*\r\n.* X\t.  \r\n\r\n...*").show(), shown,
+                   "a byte order mark, comments, blank lines, spaces, tabs, Windows line ends, no line end after the last row");
+        checkEqual(fileError("....\n.x..\n..\n"), err + "line 2: \"x\" is not . (a cell to fill), * (a hole) or one of the pieces FILNPTUVWXYZ...\n", "a letter that is not a piece");
+        checkEqual(fileError(".....\n..\xE2\x80\xA6..\n"), err + "line 2: a character that is not . (a cell to fill), * (a hole) or one of the pieces FILNPTUVWXYZ...\n", "a character that is not ASCII");
+        checkEqual(fileError("# a comment\n.....\n\n....\n"), err + "line 4: a row of 4, but the first row, on line 2, has 5...\n", "a row too short");
+        checkEqual(fileError("...\n...\n"), err + "the board has 6 cells to fill, but pentominoes cover 5 each...\n", "6 cells");
+        checkEqual(fileError(String(65, '.')), err + "the board has 65 cells to fill, but the 12 pentominoes cover only 60...\n", "65 cells");
+        checkEqual(fileError(""), err + "the file has no cells to fill...\n", "an empty file");
+        checkEqual(fileError("***\n***\n"), err + "the file has no cells to fill...\n", "nothing but holes");
+        checkEqual(fileError(String{ "\xFF\xFE.\0.\0", 6 }), err + "the file is UTF-16 text; save it as ANSI or UTF-8...\n", "a UTF-16 file");
+        try {
+            Pentomino::scanPuzzle("build/no such file.txt");
+            check(false, "a missing file must not open");
+        }
+        catch (const Pentomino::Exception &e) {
+            checkEqual(e.what(), err + "cannot open \"build/no such file.txt\"...\n", "a missing file");
+        }
+        for (const Array<String> &rows : Array<Array<String>>{ { }, { "...." }, { "...", ".." }, { ".....", "....?" }, { String(65, '.') } })
+            try {
+                Pentomino{ rows }.solve();
+                check(false, "an ill-formed board must not be solved");
+            }
+            catch (const Pentomino::Exception &e) {
+                checkEqual(e.what(), "***Pentomino::solve(): puzzle ill-formed...\n", "an ill-formed board");
+            }
+    }
+
+    // ---- The reference for pentominoes ----
+
+    typedef std::pair<int, int> Cell;
+    typedef Array<Cell> Cells;
+
+    // The same cells in the position, of the 8 that turning and turning over give, that
+    // sorts first: two sets of cells are the same piece if this is equal.
+    Cells standard(const Cells &cells)
+    {
+        Cells best{ };
+
+        for (int t = 0; t < 8; t++) {
+            Cells turned{ };
+            for (const Cell &cell : cells) {
+                int r = cell.first, c = cell.second;
+                for (int k = 0; k < t % 4; k++) { // quarter turns
+                    const int old = r;
+                    r = c;
+                    c = -old;
+                }
+                turned.push_back(Cell{ r, t < 4 ? c : -c });
+            }
+            int top = turned[0].first, left = turned[0].second;
+            for (const Cell &cell : turned) {
+                top = std::min(top, cell.first);
+                left = std::min(left, cell.second);
+            }
+            for (Cell &cell : turned)
+                cell = Cell{ cell.first - top, cell.second - left };
+            std::sort(turned.begin(), turned.end());
+            if (best.empty() || turned < best)
+                best = turned;
+        }
+        return best;
+    }
+
+    // The pieces by their standard position, drawn here on their own, most of them turned
+    // or turned over compared with src/pentomino.cpp.
+    const std::map<Cells, char> &pieces()
+    {
+        static std::map<Cells, char> res{ };
+
+        if (res.empty()) {
+            const std::map<char, Array<String>> drawings{
+                { 'F', { "##.", ".##", ".#." } }, { 'I', { "#", "#", "#", "#", "#" } }, { 'L', { "####", "#..." } },
+                { 'N', { "###.", "..##" } }, { 'P', { "###", ".##" } }, { 'T', { "#..", "###", "#.." } },
+                { 'U', { "##", "#.", "##" } }, { 'V', { "###", "#..", "#.." } }, { 'W', { ".##", "##.", "#.." } },
+                { 'X', { ".#.", "###", ".#." } }, { 'Y', { "####", ".#.." } }, { 'Z', { ".##", ".#.", "##." } },
+            };
+            for (const auto &drawing : drawings) {
+                Cells cells{ };
+                for (std::size_t r = 0; r < drawing.second.size(); r++)
+                    for (std::size_t c = 0; c < drawing.second[r].size(); c++)
+                        if (drawing.second[r][c] == '#')
+                            cells.push_back(Cell{ static_cast<int>(r), static_cast<int>(c) });
+                res[standard(cells)] = drawing.first;
+            }
+        }
+        return res;
+    }
+
+    typedef std::uint64_t Bits; // a set of cells, by their number among the cells to fill
+
+    struct PlainPlace {
+        Bits cells;
+        char letter;
+    };
+
+    // Fills the first cell left with each piece not used yet that fits there.
+    void fillPlain(const Array<Array<PlainPlace>> &places, const Bits left, const String &used, String &letters, Array<String> &found)
+    {
+        int first = 0;
+
+        if (left == 0) {
+            found.push_back(letters);
+            return;
+        }
+        while (!(left >> first & 1u))
+            first++;
+        for (const PlainPlace &place : places[first])
+            if ((place.cells & ~left) == 0 && used.find(place.letter) == String::npos) {
+                for (std::size_t i = 0; i < letters.size(); i++)
+                    if (place.cells >> i & 1u)
+                        letters[i] = place.letter;
+                fillPlain(places, left & ~place.cells, used + place.letter, letters, found);
+            }
+    }
+
+    // Every solution, as rows of letters. The places of the pieces come from growing sets
+    // of connected cells from each cell, one cell at a time.
+    Array<Array<String>> solvePlain(const Array<String> &rows)
+    {
+        Cells cells{ };
+        std::map<Cell, int> number{ };
+        Array<Array<String>> res{ };
+
+        for (std::size_t r = 0; r < rows.size(); r++)
+            for (std::size_t c = 0; c < rows[r].size(); c++)
+                if (rows[r][c] != '*') {
+                    number[Cell{ static_cast<int>(r), static_cast<int>(c) }] = static_cast<int>(cells.size());
+                    cells.push_back(Cell{ static_cast<int>(r), static_cast<int>(c) });
+                }
+
+        Array<Array<PlainPlace>> places(cells.size());
+        for (std::size_t from = 0; from < cells.size(); from++) {
+            std::set<Array<int>> sets{ { static_cast<int>(from) } };
+            for (int size = 1; size < 5; size++) {
+                std::set<Array<int>> larger{ };
+                for (const Array<int> &set : sets)
+                    for (const int i : set)
+                        for (const Cell &step : Cells{ { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }) {
+                            const auto next = number.find(Cell{ cells[i].first + step.first, cells[i].second + step.second });
+                            if (next == number.end() || next->second < static_cast<int>(from) || std::count(set.begin(), set.end(), next->second) > 0)
+                                continue;
+                            Array<int> grown = set;
+                            grown.push_back(next->second);
+                            std::sort(grown.begin(), grown.end());
+                            larger.insert(grown);
+                        }
+                sets = larger;
+            }
+            for (const Array<int> &set : sets) {
+                Cells shape{ };
+                Bits bits = 0;
+                bool ok = true;
+                for (const int i : set) {
+                    shape.push_back(cells[i]);
+                    bits |= Bits{ 1 } << i;
+                }
+                const char letter = pieces().at(standard(shape));
+                for (const int i : set) {
+                    const char given = rows[cells[i].first][cells[i].second];
+                    ok = ok && (given == '.' || given == letter);
+                }
+                if (ok)
+                    places[from].push_back(PlainPlace{ bits, letter });
+            }
+        }
+
+        String letters(cells.size(), '.');
+        Array<String> found{ };
+        fillPlain(places, cells.size() == 64 ? ~Bits{ 0 } : (Bits{ 1 } << cells.size()) - 1, "", letters, found);
+        for (const String &solution : found) {
+            res.push_back(rows);
+            for (std::size_t i = 0; i < cells.size(); i++)
+                res.back()[cells[i].first][cells[i].second] = solution[i];
+        }
+        return res;
+    }
+
+    Array<String> quarterTurn(const Array<String> &rows)
+    {
+        Array<String> res(rows[0].size(), String(rows.size(), ' '));
+
+        for (std::size_t r = 0; r < rows.size(); r++)
+            for (std::size_t c = 0; c < rows[r].size(); c++)
+                res[c][rows.size() - 1 - r] = rows[r][c];
+        return res;
+    }
+
+    // The 8 pictures that turning and turning over give, the first being `rows` itself.
+    Array<Array<String>> pictures(const Array<String> &rows)
+    {
+        Array<Array<String>> res{ rows };
+
+        while (res.size() < 8) {
+            res.push_back(quarterTurn(res.back()));
+            if (res.size() == 4) {
+                res.push_back(rows);
+                for (String &row : res.back())
+                    std::reverse(row.begin(), row.end());
+            }
+        }
+        return res;
+    }
+
+    Array<String> crop(Array<String> rows) // without the rows and columns at the edges that are all holes
+    {
+        for (int side = 0; side < 4; side++) {
+            while (rows[0].find_first_not_of('*') == String::npos)
+                rows.erase(rows.begin());
+            rows = quarterTurn(rows);
+        }
+        return rows;
+    }
+
+    // The filled board keeps the holes and the letters given, and each letter in it is that piece, once.
+    bool fills(const Array<String> &filled, const Array<String> &puzzle)
+    {
+        std::map<char, Cells> cells_of{ };
+
+        if (filled.size() != puzzle.size())
+            return false;
+        for (std::size_t r = 0; r < puzzle.size(); r++) {
+            if (filled[r].size() != puzzle[r].size())
+                return false;
+            for (std::size_t c = 0; c < puzzle[r].size(); c++) {
+                if (filled[r][c] != puzzle[r][c] && (puzzle[r][c] != '.' || filled[r][c] == '*'))
+                    return false;
+                if (filled[r][c] != '*')
+                    cells_of[filled[r][c]].push_back(Cell{ static_cast<int>(r), static_cast<int>(c) });
+            }
+        }
+        for (const auto &entry : cells_of) {
+            const auto piece = pieces().find(standard(entry.second));
+            if (piece == pieces().end() || piece->second != entry.first)
+                return false;
+        }
+        return true;
+    }
+
+    // ---- The pentomino solver ----
+
+    String describe(const Pentomino::Result &result)
+    {
+        std::stringstream res{ };
+
+        res << result.distinct << " of " << result.total;
+        return res.str();
+    }
+
+    Array<String> box(const int height, const int width)
+    {
+        return Array<String>(height, String(width, '.'));
+    }
+
+    Array<String> skewed(const int height, const int width) // each row one cell further right
+    {
+        Array<String> res{ };
+
+        for (int r = 0; r < height; r++)
+            res.push_back(String(r, '*') + String(width, '.') + String(height - 1 - r, '*'));
+        return res;
+    }
+
+    // Solutions up to rotation and reflection, and all of them. The boxes and the square
+    // without its centre: en.wikipedia.org/wiki/Pentomino; the others:
+    // puzzler.sourceforge.net/docs/pentominoes.html.
+    void testPublishedCounts()
+    {
+        const Pentomino::Result sample = Pentomino::scanPuzzle("etc/pentomino1.txt").solve();
+        Array<String> corners = box(8, 8);
+
+        corners[0] = corners[7] = "*......*";
+        checkEqual(describe(sample), "2339 of 9356", "etc/pentomino1.txt, 6 x 10");
+        checkEqual(describe(Pentomino::scanPuzzle("etc/pentomino2.txt").solve()), "65 of 520", "etc/pentomino2.txt, 8 x 8 without its centre");
+        checkEqual(describe(Pentomino{ box(12, 5) }.solve()), "1010 of 4040", "12 x 5");
+        checkEqual(describe(Pentomino{ box(4, 15) }.solve()), "368 of 1472", "4 x 15");
+        checkEqual(describe(Pentomino{ box(20, 3) }.solve()), "2 of 8", "20 x 3");
+        checkEqual(describe(Pentomino{ box(2, 30) }.solve()), "0 of 0", "2 x 30");
+        checkEqual(describe(Pentomino{ corners }.solve()), "2170 of 17360", "8 x 8 without its corners");
+        checkEqual(describe(Pentomino{ skewed(3, 20) }.solve()), "2 of 4", "3 x 20, skewed");
+        checkEqual(describe(Pentomino{ skewed(4, 15) }.solve()), "138 of 276", "4 x 15, skewed");
+        checkEqual(describe(Pentomino{ skewed(5, 12) }.solve()), "233 of 466", "5 x 12, skewed");
+        checkEqual(describe(Pentomino{ skewed(6, 10) }.solve()), "156 of 312", "6 x 10, skewed");
+
+        checkEqual(describe(Pentomino::scanPuzzle("etc/pentomino3.txt").solve()), "1 of 1", "etc/pentomino3.txt, 6 x 10 with three letters given");
+
+        // A solution, given in full, is a puzzle with that one solution.
+        const bool filled = fills(sample.first, box(6, 10));
+        check(filled, "the first solution of 6 x 10");
+        if (filled) {
+            const Pentomino::Result again = Pentomino{ sample.first }.solve();
+            check(describe(again) == "1 of 1" && again.first == sample.first, "a solution given in full");
+        }
+    }
+
+    void testAgainstPlainSearch()
+    {
+        std::mt19937 rng{ 20261222u };
+        const auto below = [&](const int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); };
+        const char LETTERS[] = "FILNPTUVWXYZ";
+        int tried = 0, agreed = 0, mix[3] = { 0, 0, 0 }, by_symmetry[9] = { }, unchanged = 0, with_letters = 0;
+
+        while (tried < 2000) {
+            const int height = 1 + below(8), width = 1 + below(8);
+            const bool square = (height == width);
+            Array<String> rows = box(height, width);
+            int cells = height * width;
+
+            if (cells < 5 || cells > 40)
+                continue;
+            // Holes at random. With `turns`, each comes with its turned and reflected
+            // copies, so that the board has these symmetries.
+            const int turns = below(8); // bits: a half turn, a reflection, a quarter turn if the board is square
+            const int target = 5 * std::max(1, std::min(cells, 30) / 5 - below(3));
+            for (int tries = 0; tries < 200 && (cells > target || cells % 5 != 0); tries++) {
+                std::set<Cell> copies{ Cell{ below(height), below(width) } };
+                for (std::size_t size = 0; size < copies.size(); ) { // until there are no new ones
+                    size = copies.size();
+                    for (const Cell &cell : Cells(copies.begin(), copies.end())) {
+                        const int r = cell.first, c = cell.second;
+                        if (turns & 1)
+                            copies.insert(Cell{ height - 1 - r, width - 1 - c });
+                        if (turns & 2)
+                            copies.insert(Cell{ r, width - 1 - c });
+                        if ((turns & 4) && square)
+                            copies.insert(Cell{ c, height - 1 - r });
+                    }
+                }
+                for (const Cell &hole : copies)
+                    if (rows[hole.first][hole.second] == '.') {
+                        rows[hole.first][hole.second] = '*';
+                        cells--;
+                    }
+            }
+            if (cells == 0 || cells % 5 != 0)
+                continue;
+
+            Array<Array<String>> solutions = solvePlain(rows);
+            if (solutions.empty() && below(4) > 0) // most boards with random holes cannot be filled
+                continue;
+            if (below(3) == 0) { // give some cells: letters of a solution, or any letters
+                const Array<String> source = (solutions.empty() || below(4) == 0 ? Array<String>{ } : solutions[rng() % solutions.size()]);
+                for (int k = 1 + below(4); k > 0; k--) {
+                    const int r = below(height), c = below(width);
+                    if (rows[r][c] == '.')
+                        rows[r][c] = (source.empty() ? LETTERS[below(12)] : source[r][c]);
+                }
+                solutions = solvePlain(rows);
+                with_letters++;
+            }
+
+            // The symmetries of the board, and the solutions that they turn into each other.
+            const Array<String> board = crop(rows);
+            const Array<Array<String>> turned = pictures(board);
+            std::set<Array<String>> kinds{ };
+            int symmetries = 0;
+            bool some_unchanged = false;
+            for (const Array<String> &picture : turned)
+                symmetries += (picture == board ? 1 : 0);
+            for (const Array<String> &solution : solutions) {
+                const Array<Array<String>> images = pictures(crop(solution));
+                Array<String> smallest = images[0];
+                for (std::size_t t = 1; t < images.size(); t++)
+                    if (turned[t] == board) {
+                        smallest = std::min(smallest, images[t]);
+                        some_unchanged = some_unchanged || images[t] == images[0];
+                    }
+                kinds.insert(smallest);
+            }
+
+            const Pentomino::Result result = Pentomino{ rows }.solve();
+            const bool ok = (result.total == solutions.size() && result.distinct == kinds.size()
+                             && (result.total == 0 ? result.first.empty() : fills(result.first, rows)));
+            tried++;
+            agreed += ok ? 1 : 0;
+            mix[std::min<std::size_t>(kinds.size(), 2)]++;
+            by_symmetry[symmetries]++;
+            unchanged += some_unchanged ? 1 : 0;
+            if (!ok) {
+                std::stringstream what{ };
+                what << "the pentomino search finds " << describe(result) << " solutions, but the plain search " << kinds.size() << " of " << solutions.size() << ":\n" << Pentomino::show(rows);
+                check(false, what.str());
+            }
+        }
+        std::printf("pentominoes: %d random boards of 5 to 30 cells (%d with one solution, %d with more, %d with none; %d with letters given), %d agree\n",
+                    tried, mix[1], mix[2], mix[0], with_letters, agreed);
+        std::printf("             %d without a symmetry, %d with 2, %d with 4 and %d with 8; %d where a solution looks the same after one\n",
+                    by_symmetry[1], by_symmetry[2], by_symmetry[4], by_symmetry[8], unchanged);
+        check(tried == agreed, "every random board agrees with the plain search");
+        check(by_symmetry[2] > 100 && by_symmetry[4] > 100 && by_symmetry[8] > 20 && unchanged > 20 && mix[0] > 100 && mix[1] > 100 && mix[2] > 100,
+              "the random boards are of every kind");
+    }
+
+    // Each piece alone fills a board of its shape, in one way however the board is turned.
+    void testPieces()
+    {
+        check(pieces().size() == 12, "the reference has 12 different pieces");
+        for (const auto &piece : pieces()) {
+            Array<String> rows(5, String(5, '*')), filled = rows;
+            for (const Cell &cell : piece.first) {
+                rows[cell.first][cell.second] = '.';
+                filled[cell.first][cell.second] = piece.second;
+            }
+            for (const Array<String> &picture : pictures(rows))
+                checkEqual(describe(Pentomino{ picture }.solve()), "1 of 1", String{ "the board of the shape of " } + piece.second);
+            check(Pentomino{ rows }.solve().first == filled, String{ "the board of the shape of " } + piece.second + " takes that piece");
+        }
+    }
+
+    String menuEntry(const String &board)
+    {
+        const String name = "build/pentomino test 1.txt"; // `make test` runs in the repository
+        std::ofstream{ name } << board;
+        std::stringstream in{ "\"" + name + "\"\n" }, out{ };
+        std::streambuf *const old_in = std::cin.rdbuf(in.rdbuf());
+        std::streambuf *const old_out = std::cout.rdbuf(out.rdbuf());
+
+        scratch::pentomino();
+        std::cin.rdbuf(old_in);
+        std::cout.rdbuf(old_out);
+        std::remove(name.c_str());
+        return out.str();
+    }
+
+    void testMenu()
+    {
+        const String prompt = "Enter the file name of the pentomino board: ";
+
+        checkEqual(menuEntry(".\n.\n.\n.\n.\n"), prompt + "\n.\n.\n.\n.\n.\n\nSearching for every solution...\n"
+                   "The puzzle has one solution:\n\nI\nI\nI\nI\nI\n\nThe search placed a piece 1 time.\n", "menu #7: one solution");
+        checkEqual(menuEntry(".....\n.....\n"), prompt + "\n. . . . .\n. . . . .\n\nSearching for every solution...\n"
+                   "the puzzle has no solution...\n\nThe search placed a piece 10 times.\n", "menu #7: no solution");
+        check(menuEntry("...\n...\n...\n...\n...\n").find("\nThe puzzle has 7 solutions, or 28 with their rotations and reflections.\nThe first one found:\n\n") != String::npos, "menu #7: several solutions");
+        checkEqual(menuEntry("....\n"), prompt + "***Pentomino::scanPuzzle(): the board has 4 cells to fill, but pentominoes cover 5 each...\nAbort...\n", "menu #7: a mistake in the file");
+    }
 }
 
 int main()
@@ -262,6 +730,11 @@ int main()
     testExactCover();
     testExactCoverAgainstBruteForce();
     testSudokuAsExactCover();
+    testFiles();
+    testPieces();
+    testPublishedCounts();
+    testAgainstPlainSearch();
+    testMenu();
     std::printf("cover_test: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }
