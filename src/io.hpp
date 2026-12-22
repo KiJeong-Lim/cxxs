@@ -36,7 +36,7 @@ private:
     int style;
     unsigned char pending[PENDING_MAX];
     int pending_size;
-    unsigned long int pending_since;
+    unsigned long int pending_since; // when the last byte came: a slow line can take 33 ms for each
     bool after_cr;
     int decode(Key &key);
     int decodeVt100(Key &key) const;
@@ -51,7 +51,7 @@ private:
 // per call and never waits, so a main loop can call it between other work.
 class IO {
 public:
-    typedef void (*Prompt)(const char *line); // line is nullptr when the user cancels
+    typedef void (*Prompt)(const char *line); // line is nullptr when the user cancels; else it lasts until the prompt returns
     explicit IO(int key_style = os.keys);
     IO(const IO &other) = delete;
     ~IO() = default;

@@ -9,7 +9,7 @@
 #include <string>
 
 extern "C" {
-void board_test_receive(const char *bytes, size_t count);
+void board_test_receive(const char *bytes, size_t count, unsigned long int gap_ms);
 const char *board_test_sent(size_t *size);
 void board_test_advance(unsigned long int ms);
 unsigned long int board_test_delayed(void);
@@ -51,7 +51,7 @@ int main()
     const char keys[] = "abcd\x1b[D\x1b[D\x1b[D\x1b[3~\r";
 
     console.setPrompt(capture);
-    board_test_receive(keys, sizeof keys - 1);
+    board_test_receive(keys, sizeof keys - 1, 0);
     for (int i = 0; i < 64; i++)
         console.runPrompt();
     check(line == "acd", "a line edited through the board backend");
@@ -62,16 +62,20 @@ int main()
     check(out.size() >= 15 && out.compare(out.size() - 15, 15, "sout> temp=25\r\n") == 0, "SerialPrinter writes to the board console");
     check(board_test_delayed() == 5, "the board pauses 5 ms after a printed line");
 
-    board_test_receive("\x1b", 1);
+    board_test_receive("\x1b", 1, 0);
     console.runPrompt();
     check(!cancelled, "a lone Esc waits for the timeout");
     board_test_advance(100);
     console.runPrompt();
     check(cancelled, "then cancels the line");
 
-    board_test_receive("x", 1);
+    board_test_receive("\x1b[D", 3, 1); // Left, at 9600 baud: a byte each millisecond
     press_any_key();
     check(sent().find("Press any key...\r\n") != std::string::npos, "press_any_key() uses the board console");
+    board_test_receive("ok\r", 3, 0);
+    for (int i = 0; i < 8; i++)
+        console.runPrompt();
+    check(line == "ok", "press_any_key() leaves nothing of the key to the next prompt");
 
     // The LCD printer on the board: pages turn on board_millis(), and ConsoleLcd draws
     // on the board console.

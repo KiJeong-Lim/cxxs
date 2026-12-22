@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -85,8 +86,10 @@ namespace
         return "?";
     }
 
-    // Feeds `bytes` all at once or one byte per poll, collects the keys, then lets the
-    // timeout pass and collects any more.
+    enum { BYTE_MS = 33 }; // between two bytes that come one at a time, as on a serial line of 300 baud
+
+    // Feeds `bytes` all at once or one at a time, collects the keys, then lets the timeout
+    // pass and collects any more.
     std::string readKeys(const std::string &bytes, const int style, const bool one_by_one)
     {
         KeyReader reader{ style };
@@ -105,7 +108,8 @@ namespace
             for (const char c : bytes) {
                 fake_input(&c, 1);
                 collect();
-                fake_advance(1);
+                fake_advance(BYTE_MS);
+                collect();
             }
         else {
             fake_input(bytes.data(), bytes.size());
@@ -153,7 +157,8 @@ namespace
                 fake_input(&c, 1);
                 for (int i = 0; i < 4; i++)
                     io.runPrompt();
-                fake_advance(1);
+                fake_advance(BYTE_MS);
+                io.runPrompt();
             }
         else {
             fake_input(bytes.data(), bytes.size());
@@ -312,6 +317,9 @@ namespace
             { "\x1b[H", UTF8, "Home" }, { "\x1b[1~", UTF8, "Home" }, { "\x1b[7~", UTF8, "Home" }, { "\x1bOH", UTF8, "Home" },
             { "\x1b[F", UTF8, "End" }, { "\x1b[4~", UTF8, "End" }, { "\x1b[8~", UTF8, "End" }, { "\x1bOF", UTF8, "End" },
             { "\x1b[3~", UTF8, "Delete" }, { "\x1b[1;5D", UTF8, "Left" }, { "\x1b[A", UTF8, "None" }, { "\x1b[5~", UTF8, "None" },
+            { "\x1b[0000000003~", UTF8, "Delete" }, { "\x1b[4294967299~", UTF8, "None" }, // 2^32 + 3 is not 3
+            { "\x1b[3;1;2;3;4;5;6;7;8;9;10;11~" "a", UTF8, "Delete Text(a)" }, { "\x1b[?64;1;2;6;9;15;16;17;18;21;22;28c" "a", UTF8, "Text(a)" },
+            { "\x1b[[A" "a", UTF8, "Text(a)" }, { "\x1b[[E\x1b[D", UTF8, "Left" }, { "\x1b[[", UTF8, "None" }, // F1 and F5 on the Linux console
             { "\x7f", UTF8, "Backspace" }, { "\x08", UTF8, "Backspace" },
             { "\r", UTF8, "Enter" }, { "\n", UTF8, "Enter" }, { "\r\n", UTF8, "Enter" }, { "\r\r", UTF8, "Enter Enter" },
             { "\x03", UTF8, "Cancel" }, { "\x04", UTF8, "Cancel" }, { "\x1b", UTF8, "Cancel" }, { "\x1b" "a", UTF8, "Cancel Text(a)" },
@@ -327,7 +335,8 @@ namespace
             { "\x1b", SINGLE, "Cancel" }, { "\x03", SINGLE, "Cancel" }, { "\x01", SINGLE, "None" }, { "a", SINGLE, "Text(a)" },
             { "\x82", SINGLE, "Text(\\x82)" }, { "\xe0", SINGLE, "Text(\\xE0)" },
             { "\xb0\xa1", CP949, "Text(\\xB0\\xA1)" }, { "\xe0\xa1", CP949, "Text(\\xE0\\xA1)" }, { "\xe0K", CP949, "Left" },
-            { "\xb0", CP949, "None" }, { "\xe0", CP949, "None" },
+            { "\xb0", CP949, "None" }, { "\xe0", CP949, "None" }, { "\xb0" "A", CP949, "Text(\\xB0A)" },
+            { "\xb0\r", CP949, "Enter" }, { "\xb0\x08", CP949, "Backspace" }, { B("\xb0\x00K"), CP949, "Left" }, // the second byte is missing
         });
 
         KeyReader reader{ OS_KEYS_CONIO }; // conio reports Esc as one byte: no timeout needed
@@ -402,6 +411,80 @@ namespace
                      { "\xe0K" }, { "\xe0M" }, { "\xe0G" }, { "\xe0O" }, { "\xe0S" }, { "\x08" } }, 4000, 3);
     }
 
+    // Prompts that do more than read their line. The editor must be ready for the next line
+    // before it calls them.
+    IO *editor = nullptr;
+    std::vector<std::string> prompted; // the lines that the prompts were given
+
+    void throwingPrompt(const char *const line)
+    {
+        prompted.push_back(line);
+        throw std::runtime_error{ "from the prompt" };
+    }
+
+    void nextPrompt(const char *const line)
+    {
+        prompted.push_back(std::string{ "next: " } + line);
+    }
+
+    void switchingPrompt(const char *const line)
+    {
+        editor->setPrompt(nextPrompt);
+        prompted.push_back(line);
+    }
+
+    void askingPrompt(const char *const line) // asks for another line, as a menu would
+    {
+        editor->setPrompt(nextPrompt);
+        while (!editor->runPrompt()) {
+        }
+        editor->setPrompt(askingPrompt);
+        prompted.push_back(line);
+    }
+
+    std::string linesGiven(const IO::Prompt prompt, const std::string &bytes)
+    {
+        IO io{ OS_KEYS_VT100 };
+        std::string res{ };
+
+        editor = &io;
+        prompted.clear();
+        io.setPrompt(prompt);
+        fake_reset();
+        fake_input(bytes.data(), bytes.size());
+        while (fake_input_left() > 0)
+            try {
+                io.runPrompt();
+            }
+            catch (const std::runtime_error &) {
+            }
+        for (const std::string &line : prompted)
+            res += "[" + line + "]";
+        return res;
+    }
+
+    void testPrompts()
+    {
+        checkEqual(linesGiven(throwingPrompt, "one\rtwo\r"), "[one][two]", "a prompt that throws leaves nothing of its line behind");
+        checkEqual(linesGiven(switchingPrompt, "one\rtwo\r"), "[one][next: two]", "a prompt that sets another one can still read its line");
+        checkEqual(linesGiven(askingPrompt, "one\rtwo\rthree\rfour\r"), "[next: two][one][next: four][three]", "a prompt that asks for a line itself");
+
+        IO io{ OS_KEYS_VT100 }; // another prompt while a line is being typed: that line is dropped
+        std::string line{ };
+        std::size_t caret = 0;
+        io.setPrompt(capture);
+        fake_reset();
+        feed(io, "hello", false);
+        io.setPrompt(capture);
+        feed(io, "x", false);
+        screen(output(), UTF8, line, caret);
+        checkEqual(line, "x", "the next line does not start over what was typed before setPrompt()");
+        checkEqual(submit(io, ""), "x", "nor does it contain that");
+        fake_reset();
+        io.setPrompt(capture);
+        checkEqual(output(), "", "setPrompt() writes nothing when nothing was typed");
+    }
+
     void testSerialPrinter()
     {
         fake_reset();
@@ -442,6 +525,7 @@ int main()
     std::printf("io_test\n");
     testKeyDecoding();
     testEditor();
+    testPrompts();
     testSerialPrinter();
     std::printf("io_test: %d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

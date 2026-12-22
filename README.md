@@ -412,7 +412,7 @@ The other backend files compile to nothing, so a project can simply include all 
 
 ### Putting it on a board
 
-1. Add `src/io.hpp`, `src/io.cpp`, `src/cscratch.h`, `src/cscratch.c` and `src/cscratch_board.c` to the board's project and define `SCRATCH_BOARD`.
+1. Add `src/io.hpp`, `src/io.cpp`, `src/pprinters.hpp`, `src/cscratch.h`, `src/cscratch.c` and `src/cscratch_board.c` to the board's project and define `SCRATCH_BOARD`.
 2. Provide these five functions in the board's code (declare them `extern "C"` in a C++ file):
 
    ```c
