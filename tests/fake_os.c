@@ -13,6 +13,7 @@ static size_t input_head = 0, input_tail = 0;
 static char output[1 << 20];
 static size_t output_size = 0;
 static unsigned long int clock_ms = 1000;
+static unsigned long int tick_ms = 1;
 static unsigned long int delayed_ms = 0;
 static int blocked = 0;
 static int charset = FAKE_CHARSET_UTF8;
@@ -51,6 +52,11 @@ void fake_clear_output(void)
 void fake_advance(const unsigned long int ms)
 {
     clock_ms += ms;
+}
+
+void fake_set_tick(const unsigned long int ms) /* the clock shows a multiple of this: Windows' ticks every 10 to 16 ms */
+{
+    tick_ms = ms;
 }
 
 int fake_blocked(void)
@@ -96,7 +102,7 @@ static void fake_delay(unsigned long int ms)
 
 static unsigned long int fake_millis(void)
 {
-    return clock_ms;
+    return clock_ms - clock_ms % tick_ms;
 }
 
 static int fake_char_size(int lead_byte)

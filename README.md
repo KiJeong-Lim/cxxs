@@ -339,7 +339,7 @@ Where MeCapstone's version had its layout fixed at compile time and cut what did
 - What does not fit on the screen comes in pages. A page stays up for a while (2 seconds unless set otherwise); after that, each new frame shows the next page.
 - Only the cells that changed are sent, and the display is never cleared, so it does not flicker, and a slow I2C LCD gets as few bytes as possible.
 
-The display is a template argument: any type with its size as `static constexpr int COLUMNS, ROWS` and a `put()` that shows text at a row and column. The buffers then have the display's own size, fixed at compile time, and `put()` is a plain call that the compiler can inline. With the LiquidCrystal_I2C library MeCapstone used:
+The display is a template argument: any type with its size as `static constexpr int COLUMNS, ROWS` and a `put()` that shows text at a row and column. The buffers then have the display's own size, fixed at compile time, and `put()` is a plain call that the compiler can inline. If `put()` finds that the display has lost what it showed, it can start the display again and call the screen's `redraw()`: the next frame is then sent whole. With the LiquidCrystal_I2C library MeCapstone used:
 
 ```cpp
 struct I2cLcd {
@@ -378,7 +378,7 @@ void printCharging(LcdPrinterBase &lcd)   // one copy, for the 16x2 LCD and any 
 }
 ```
 
-For an Arduino Uno (avr-gcc 7.3, `-Os`), a program that shows MeCapstone's charging screen on a 16x2 LCD takes 6,226 bytes of flash, nearly all of it the printer and the floating-point and 64-bit arithmetic its number formats need; a second display type of another size adds 956 bytes. An `LcdPrinter<I2cLcd>` takes 189 bytes of stack, its buffers included, and an `LcdScreen<I2cLcd>` 49 bytes.
+For an Arduino Uno (avr-gcc 7.3, `-Os`), a program that shows MeCapstone's charging screen on a 16x2 LCD takes 6,392 bytes of flash, nearly all of it the printer and the floating-point and 64-bit arithmetic its number formats need; a second display type of another size adds 1,058 bytes. An `LcdPrinter<I2cLcd>` takes 189 bytes of stack, its buffers included, and an `LcdScreen<I2cLcd>` 49 bytes.
 
 The printer is all in the header and needs nothing but `os.millis()` from the hardware layer (`ConsoleLcd`, the display of menu `#6`, also uses `os.write()`). It uses no heap and only C headers, and builds with avr-gcc for an Arduino Uno.
 

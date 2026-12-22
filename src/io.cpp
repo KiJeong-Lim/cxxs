@@ -199,7 +199,7 @@ void test::lcd()
     scratch::sout << "-12.3456, printed with 3 decimals, keeps 2 to fit in its section:";
     for (int frame = 0; frame < 3; frame++) {
         if (frame > 0)
-            os.delay(1000);
+            os.delay(1100); // more than a page's second, as a clock may tick only every 16 ms (Windows)
         showCharging(screen, volts, charge, -12.3456);
         drawLcd(small, sent);
     }

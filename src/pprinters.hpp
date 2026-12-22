@@ -27,6 +27,7 @@
 // No heap, no iostreams and only C headers (avr-gcc for an Arduino Uno has no C++
 // library); the clock is os.millis() from cscratch.h.
 
+#include <float.h>
 #include <string.h>
 
 #include "cscratch.h"
@@ -162,7 +163,8 @@ public:
     // Shows the page of a frame that is due; the frame is line_count rows of COLUMNS
     // characters, one after another.
     void present(const char *lines, int line_count);
-    void redraw(void);                // forget what the display shows: the next present() sends every cell
+    void redraw(void);                // forget what the display shows: the next present() sends every cell;
+                                      // put() may call it, as when it had to start the display again
 private:
     Display &display;
     int section_count;
@@ -186,6 +188,8 @@ private:
 // A '\n' in a text ends the item too. A frame holds LINES rows, two screenfuls unless
 // said otherwise, and an item MAX_ITEM characters, two rows; what goes past them is
 // dropped. The printing is in LcdPrinterBase.
+// If the display's put() may throw, call show() yourself after the last item: it lets the
+// exception out, and the next frame then sends every cell. A destructor cannot let one out.
 template <typename Display, int LINES = 2 * LcdScreen<Display>::ROWS>
 class LcdPrinter : private LcdCells<(LINES + 4) * LcdScreen<Display>::COLUMNS>, public LcdPrinterBase {
 public:
@@ -269,7 +273,12 @@ inline int LcdFormat::fixed(char *const out, const double v, int decimals)
         out[0] = '#';
         return 1;
     }
-    const unsigned long long int scaled = static_cast<unsigned long long int>(magnitude * scale + 0.5);
+    // Adding 0.5 rounds to the nearest whole number, except that the sum itself can be
+    // rounded up: to 1 just below 0.5, and to the next number for the whole numbers from
+    // 1 / DBL_EPSILON on, where a double has no fraction.
+    const double product = magnitude * scale;
+    const bool has_half = (product >= 0.5 && product < 1.0 / DBL_EPSILON);
+    const unsigned long long int scaled = static_cast<unsigned long long int>(has_half ? product + 0.5 : product);
     size = integer(out, negative && scaled != 0, scaled / unit, 10);
     if (decimals > 0) {
         unsigned long long int fraction = scaled % unit;
@@ -530,7 +539,18 @@ void LcdScreen<Display>::present(const char *const lines, const int line_count)
 {
     const int pages = line_count <= ROWS ? 1 : (line_count + ROWS - 1) / ROWS;
     const unsigned long int now = os.millis();
+    const bool all = fresh; // send every cell
+    struct Attempt {        // if put() throws, nobody knows what the display shows
+        bool &fresh;
+        bool failed;
+        ~Attempt()
+        {
+            if (failed)
+                fresh = true;
+        }
+    } attempt{ fresh, true };
 
+    fresh = false; // now and not at the end, as put() may call redraw()
     if (pages != page_count) { // another layout: begin with its first page
         page_count = pages;
         page_no = 0;
@@ -548,7 +568,7 @@ void LcdScreen<Display>::present(const char *const lines, const int line_count)
             int size = 0;
             while (c + size < COLUMNS) { // the cells from c on that change
                 const char cell = (line < line_count ? lines[line * COLUMNS + c + size] : ' ');
-                if (!fresh && shown[r][c + size] == cell)
+                if (!all && shown[r][c + size] == cell)
                     break;
                 shown[r][c + size] = cell;
                 size++;
@@ -561,7 +581,7 @@ void LcdScreen<Display>::present(const char *const lines, const int line_count)
                 c++;
         }
     }
-    fresh = false;
+    attempt.failed = false;
 }
 
 // ---- LcdPrinter ----
@@ -583,8 +603,8 @@ LcdPrinter<Display, LINES>::~LcdPrinter()
 template <typename Display, int LINES>
 void LcdPrinter<Display, LINES>::show()
 {
+    changed = false; // even if put() throws: the destructor must not try again
     screen.present(this->cells, lineCount());
-    changed = false;
 }
 
 // ---- ConsoleLcd ----
