@@ -268,6 +268,46 @@ public:
     static Sudoku readPuzzle(std::istream &in); // the contents of a puzzle file
 };
 
+// A board to fill with pentominoes, the 12 pieces of five squares joined edge to edge.
+// Each piece can be rotated and turned over, and is used at most once.
+class Pentomino {
+public:
+    class Exception : public std::exception {
+    private:
+        String err_msg;
+    public:
+        Exception(const char *err_msg);
+        Exception(const String &err_msg);
+        ~Exception() = default;
+        Exception(const Exception &other) = default;
+        const char *what(void) const noexcept override
+        {
+            return err_msg.c_str();
+        }
+    };
+    struct Result {
+        std::size_t total;       // solutions
+        std::size_t distinct;    // solutions, where those that a rotation or a reflection of
+                                 // the board turns into each other count as one
+        Array<String> first;     // the first one found: rows of letters, as in the puzzle
+        std::size_t placements;  // the pieces that the search placed, with those it took back
+    };
+private:
+    Array<String> rows; // rows[r][c]: '.' for a cell to fill, '*' for a hole, or the letter
+                        // of the piece that must cover the cell
+public:
+    Pentomino(const Array<String> &rows);
+    Pentomino() = delete;
+    ~Pentomino() = default;
+    Pentomino(const Pentomino &other) = default;
+    bool isWellFormed(void) const; // rows of one length, and 5, 10, ... or 60 cells to fill
+    Result solve(void) const;
+    String show(void) const;
+    static String show(const Array<String> &rows);
+    static Pentomino scanPuzzle(const char *file_name);
+    static Pentomino readPuzzle(std::istream &in); // the contents of a puzzle file
+};
+
 namespace scratch
 {
     // Prints `prompt` and reads one line, the name of a file. Spaces inside the name are
@@ -277,6 +317,7 @@ namespace scratch
     void solvenonogram(Nonogram::Solver::Mode mode = Nonogram::Solver::Mode::classic);
     void fifteenpuzzle(void);
     void sudoku(void);
+    void pentomino(void);
     void main(void);
 }
 

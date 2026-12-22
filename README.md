@@ -24,6 +24,7 @@ A project of your own needs every file of `src/`, `cscratch.c` included: it defi
 #4 Try the console line editor
 #5 Solve sudoku
 #6 Try the LCD printer
+#7 Solve pentomino
 
 Enter the number of the menu: 1
 Enter the file name of the Nonogram puzzle: ../etc/nonogrampuzzle1.txt
@@ -125,6 +126,7 @@ Puzzles drawn as pictures rarely need many guesses: 300 random picture-like puzz
 #4 Try the console line editor
 #5 Solve sudoku
 #6 Try the LCD printer
+#7 Solve pentomino
 
 Enter the number of the menu: 2
 Enter the file name of the 15-puzzle: ../etc/fifteenpuzzle1.txt
@@ -162,6 +164,7 @@ Each run builds the three tables first, which takes about a second and 25 MB of 
 #4 Try the console line editor
 #5 Solve sudoku
 #6 Try the LCD printer
+#7 Solve pentomino
 
 Enter the number of the menu: 5
 Enter the file name of the sudoku: ../etc/sudoku2.txt
@@ -202,6 +205,76 @@ The solver first fills in what the rules force: a cell with one digit left (a na
 The solver is in `src/sudoku.cpp`; a Dev-C++ project needs that file added to build.
 
 A puzzle takes well under a millisecond: more than 7000 random puzzles, from 8 to 51 clues, with and without a solution, took at most 0.8 ms each. The slowest case known here is a puzzle whose 17 clues leave the bottom two rows empty: it has many solutions, but the search needs about 650,000 guesses, 0.4 seconds, to find the first one.
+
+## Pentominoes
+
+```
+<><> Project: scratch <><><><><><><>
+
+[Menu]
+
+#1 Solve nonogram
+#2 Solve 15-puzzle
+#3 Solve nonogram (fast mode)
+#4 Try the console line editor
+#5 Solve sudoku
+#6 Try the LCD printer
+#7 Solve pentomino
+
+Enter the number of the menu: 7
+Enter the file name of the pentomino board: ../etc/pentomino2.txt
+
+. . . . . . . .
+. . . . . . . .
+. . . . . . . .
+. . . * * . . .
+. . . * * . . .
+. . . . . . . .
+. . . . . . . .
+. . . . . . . .
+
+Searching for every solution...
+The puzzle has 65 solutions, or 520 with their rotations and reflections.
+The first one found:
+
+F F Y Y Y Y Z V
+I F F Y Z Z Z V
+I F W W Z V V V
+I W W * * U U U
+I W T * * U X U
+I P T T T X X X
+P P T N N N X L
+P P N N L L L L
+
+The search placed a piece 116769 times.
+
+Press any key...
+```
+
+A pentomino is a piece of five squares joined edge to edge. There are 12 of them, named after the letters they look like: F, I, L, N, P, T, U, V, W, X, Y and Z. The puzzle is to cover a board with them. A piece can be rotated and turned over, and is used at most once.
+
+A puzzle file has the board row by row: `.` for a cell to fill and `*` for a hole, as many in every row. Spaces, tabs and blank lines are skipped, and a line that starts with `#` is a comment. The board has 5, 10, ... or 60 cells to fill: 60 take all 12 pieces, and fewer leave some out. To give the puzzle a start, write the letter of a piece in a cell that this piece must cover. `etc/pentomino3.txt` is a 6 x 10 board with three letters, and only one solution is left. A mistake is reported, with its line if it is in one.
+
+The solver finds every solution. It counts them in two ways: with those that a rotation or a reflection of the board turns into each other as one solution, and all of them. The counts agree with the published ones: 2339 solutions for 6 x 10 (`etc/pentomino1.txt`), 1010 for 5 x 12, 368 for 4 x 15, 2 for 3 x 20 and 65 for a chessboard without its centre (`etc/pentomino2.txt`).
+
+Filling a board is an exact cover problem: of all the ways to put a piece on the board, choose some that cover each cell once and use each piece at most once. `src/exactcover.hpp` solves any problem of this kind, by Knuth's Algorithm X with dancing links. It takes the cell or piece with the fewest ways left, tries each of them, and takes a choice back by putting a few links back where they were. It knows nothing of pentominoes, and the tests also use it for the n queens and as a second sudoku solver:
+
+```cpp
+ExactCover problem{ 4, 1 };     // items 0 to 3 must be covered once, and item 4 at most once
+problem.addOption({ 0, 1, 4 }); // option 0
+problem.addOption({ 2, 3, 4 }); // option 1, which cannot go with option 0: item 4
+problem.addOption({ 2, 3 });    // option 2
+problem.solve([](const Array<int> &options) {
+    // called for each solution: here only once, with options 0 and 2 in some order
+    return true;                // false would stop the search
+});
+```
+
+A rotation or a reflection that leaves the board as it is turns each solution into another one, so it is enough to search for one of them. For that, the first piece that a solution uses gets only one of the places that are turned into each other. On a rectangle this cuts the time to about a third.
+
+A 6 x 10 board takes about 2 seconds at 2.3 GHz. The slowest board found so far, 7 x 8 without a corner, has 37324 solutions and takes about 12.
+
+The solver is in `src/pentomino.cpp`, and `src/cxxs.dev` has it and `src/exactcover.hpp`.
 
 ## LCD printer
 
@@ -354,4 +427,4 @@ The board backend ends lines with `"\r\n"` and pauses 5 ms after each `SerialPri
 
 ### Tests and other builds
 
-`make test` builds and runs the host tests: `tests/io_test` checks key decoding, the editor against a model over thousands of random editing sessions, what it leaves on the screen, and `SerialPrinter`, all on a scripted console; `tests/lcd_test` checks the LCD printer's layout, numbers, pages and the cells it sends, on a recording display; `tests/board_test` runs the board backend with scripted board functions, the LCD printer included; `tests/puzzle_test` checks what the puzzle readers accept and the message for each mistake, the file name prompt, and the nonogram and sudoku verdicts, comparing the nonogram search with a brute-force count of the solutions of 4000 small random puzzles and the sudoku search with plain backtracking on 1500 random puzzles. `make` builds the whole program for a Linux or macOS terminal as `build/cxxs`.
+`make test` builds and runs the host tests: `tests/io_test` checks key decoding, the editor against a model over thousands of random editing sessions, what it leaves on the screen, and `SerialPrinter`, all on a scripted console; `tests/lcd_test` checks the LCD printer's layout, numbers, pages and the cells it sends, on a recording display; `tests/board_test` runs the board backend with scripted board functions, the LCD printer included; `tests/puzzle_test` checks what the puzzle readers accept and the message for each mistake, the file name prompt, and the nonogram and sudoku verdicts, comparing the nonogram search with a brute-force count of the solutions of 4000 small random puzzles and the sudoku search with plain backtracking on 1500 random puzzles; `tests/cover_test` checks the exact cover engine against a search over every set of options on 3000 random problems and against the sudoku solver, and the pentomino solver against published counts and against a plain search on 2000 random boards, many of them symmetric or with letters given. `make` builds the whole program for a Linux or macOS terminal as `build/cxxs`.
