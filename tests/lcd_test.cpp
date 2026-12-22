@@ -9,6 +9,7 @@
 #include <climits>
 #include <cstdio>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@ void fake_reset(void);
 const char *fake_output(size_t *size);
 void fake_clear_output(void);
 void fake_advance(unsigned long int ms);
+void fake_set_tick(unsigned long int ms);
 }
 
 namespace
@@ -102,6 +104,9 @@ namespace
         checkEqual(fixed(1.0e18, 3), "1000000000000000000", "a large value gives up decimals");
         checkEqual(fixed(-1.0e30, 2), "#", "a value past 19 digits shows as #");
         checkEqual(fixed(0.0, 2), "0.00", "zero");
+        checkEqual(fixed(4503599627370497.0, 0), "4503599627370497", "an odd whole number past 2^52 stays as it is");
+        checkEqual(fixed(-9007199254740991.0, 0), "-9007199254740991", "so does the largest one");
+        checkEqual(fixed(0.49999999999999994, 0), "0", "the last value below one half rounds down");
         const double inf = 1.0e308 * 10.0, nan = inf - inf;
         checkEqual(fixed(inf, 2), "inf", "infinity");
         checkEqual(fixed(-inf, 2), "-inf", "minus infinity");
@@ -392,6 +397,84 @@ namespace
         check(d.chars == 32 && d.screen() == "B1=3.82  75.00% /                ", "redraw() sends every cell again");
     }
 
+    struct FailingDisplay { // put() throws while it is broken
+        enum : int { COLUMNS = 16, ROWS = 2 };
+        Lcd1602 lcd;
+        bool broken;
+        void put(const int row, const int column, const char *const text, const int size)
+        {
+            if (broken)
+                throw std::runtime_error{ "the display does not answer" };
+            lcd.put(row, column, text, size);
+        }
+    };
+
+    void testFailingDisplay()
+    {
+        FailingDisplay d{ Lcd1602{ }, false };
+        LcdScreen<FailingDisplay> screen{ d };
+        const auto frame = [&](const double volts) {
+            LcdPrinter<FailingDisplay> lcd{ screen };
+            lcd.print("B1=");
+            lcd.println(volts);
+            lcd.show(); // here and not in the destructor, so that an exception can get out
+        };
+        bool threw = false;
+
+        frame(3.81);
+        d.broken = true;
+        try {
+            frame(3.92);
+        }
+        catch (const std::runtime_error &) {
+            threw = true;
+        }
+        check(threw && d.lcd.screen() == "B1=3.81         /                ", "show() lets the exception of a broken display out");
+        d.broken = false;
+        frame(3.92);
+        checkEqual(d.lcd.screen(), "B1=3.92         /                ", "the next frame shows what the broken display missed");
+    }
+
+    struct RestartingDisplay { // without exceptions: put() starts a display that was lost again, and asks for a whole frame
+        enum : int { COLUMNS = 16, ROWS = 2 };
+        Lcd1602 lcd;
+        LcdScreen<RestartingDisplay> *screen;
+        bool lost;
+        void put(const int row, const int column, const char *const text, const int size)
+        {
+            if (lost) {
+                lost = false;
+                lcd = Lcd1602{ };
+                screen->redraw();
+            }
+            else
+                lcd.put(row, column, text, size);
+        }
+    };
+
+    void testRestartingDisplay()
+    {
+        RestartingDisplay d{ Lcd1602{ }, nullptr, false };
+        LcdScreen<RestartingDisplay> screen{ d };
+        const auto frame = [&](const double volts) {
+            LcdPrinter<RestartingDisplay> lcd{ screen };
+            lcd.print("B1=");
+            lcd.println(volts);
+            lcd.println("ONLINE");
+        };
+
+        d.screen = &screen;
+        frame(3.81);
+        checkEqual(d.lcd.screen(), "B1=3.81 ONLINE  /                ", "the display before it is lost");
+        d.lost = true;
+        frame(3.82);
+        frame(3.82);
+        checkEqual(d.lcd.screen(), "B1=3.82 ONLINE  /                ", "a redraw() from put() makes the next frame whole");
+        const int chars = d.lcd.chars;
+        frame(3.82);
+        check(d.lcd.chars == chars, "and only that one");
+    }
+
     void testConsole()
     {
         ConsoleLcd<8, 1> lcd{ };
@@ -418,6 +501,18 @@ namespace
               && demo.find("|I=-12.35        |") != std::string::npos
               && demo.find("(1 character sent to the display)") != std::string::npos
               && demo.find("|I=-12.346           |") != std::string::npos, "menu #6 shows MeCapstone's screens:\n" + demo);
+
+        bool same = true; // on a coarse clock, whenever it ticks
+        fake_set_tick(16);
+        for (int phase = 0; phase < 16; phase++) {
+            fake_clear_output();
+            test::lcd();
+            const char *const again = fake_output(&size);
+            same = same && std::string(again, size) == demo;
+            fake_advance(1);
+        }
+        fake_set_tick(1);
+        check(same, "menu #6 turns its pages on a clock that ticks every 16 ms, too");
     }
 
     // Random frames on displays of many sizes: nothing may be written outside the display,
@@ -530,6 +625,8 @@ int main()
     testNumbers();
     testPages();
     testDifferences();
+    testFailingDisplay();
+    testRestartingDisplay();
     testConsole();
     testRandomFrames();
     std::printf("lcd_test: %d checks, %d failed\n", checks, failures);

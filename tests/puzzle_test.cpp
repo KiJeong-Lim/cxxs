@@ -4,6 +4,7 @@
 //     Windows line ends, spaces, blank lines) and the message, with its line, for each
 //     mistake;
 //   - scratch::askFileName(): spaces and quotes;
+//   - show() for a puzzle with too few cells, and MaxHeap with values that throw;
 //   - the nonogram verdicts (unique, more than one, none, and classic mode's "cannot
 //     solve") and the text the menu prints for each, and the same for sudoku;
 //   - the nonogram search against a brute-force count of the solutions of thousands of
@@ -11,14 +12,18 @@
 //     the sudoku search against a plain backtracking count on random puzzles.
 
 #include "scratch.hpp"
+#include "maxheap.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstdio>
 #include <random>
+#include <type_traits>
 
 namespace
 {
     typedef Nonogram::Solver Solver;
+    static_assert(!std::is_constructible<Solver, const Array<Array<int>> &, const Array<Array<int>> &, Solver::Mode>::value, "only mkSolver() makes a solver, as it checks the clues");
     typedef Solver::Verdict Verdict;
     typedef Solver::Mode Mode;
 
@@ -117,6 +122,9 @@ namespace
         checkEqual(nonogramError("rows\n1\n2,2\ncols\n1\nend\n"), err + "line 3: \"2,2\" is not a block length...\n", "a comma");
         checkEqual(nonogramError("rows\n1\n2 x\ncols\n1\nend\n"), err + "line 3: \"x\" is not a block length...\n", "a letter");
         checkEqual(nonogramError("rows\n1\n-1\ncols\n1\nend\n"), err + "line 3: a block length cannot be negative...\n", "a negative length");
+        checkEqual(nonogramError("rows\n2147483647\ncols\n1\nend\n"), err + "line 2: row 1 needs 2147483647 cells, but a row has 1...\n", "the longest block an int can hold");
+        checkEqual(nonogramError("rows\n2147483647 2147483647\ncols\n2147483647 2147483647\nend\n"), err + "line 2: row 1 needs 4294967295 cells, but a row has 1...\n", "a clue too long for an int");
+        check(!Nonogram{ { { INT_MAX, INT_MAX } }, { { INT_MAX, INT_MAX } } }.isWellFormed(), "the same puzzle without a file");
         checkEqual(nonogramError("rows\n1\n0 2\ncols\n1\nend\n"), err + "line 3: 0 must stand alone: it is the clue of a line with no black cells...\n", "0 with other numbers");
         checkEqual(nonogramError("rows\n99999999999\ncols\n1\nend\n"), err + "line 2: \"99999999999\" is not a block length...\n", "a number too large for int");
         checkEqual(nonogramError("1\n2\n"), err + "the file has no line \"rows\"...\n", "no rows");
@@ -155,6 +163,72 @@ namespace
         std::cin.rdbuf(old_in);
         std::cout.rdbuf(old_out);
         return name;
+    }
+
+    template <typename PUZZLE>
+    String showError(const PUZZLE &puzzle)
+    {
+        try {
+            puzzle.show();
+            return "(no error)";
+        }
+        catch (const typename PUZZLE::Exception &e) {
+            return e.what();
+        }
+    }
+
+    void testShow() // of puzzles that are not from a file, with too few cells to show
+    {
+        checkEqual(showError(FifteenPuzzle{ { 1, 2, 3 } }), "***FifteenPuzzle::show(): puzzle ill-formed...\n", "a 15-puzzle of 3 cells");
+        checkEqual(showError(Sudoku{ { 1, 2, 3 } }), "***Sudoku::show(): puzzle ill-formed...\n", "a sudoku of 3 cells");
+        checkEqual(showError(Sudoku{ Array<int>(81, 0) }), "(no error)", "an empty sudoku");
+    }
+
+    struct Fragile { // a value whose assignment throws once, after `left` more of them
+        static int left;
+        int value;
+        Fragile(const int value)
+            : value{ value }
+        {
+        }
+        Fragile(const Fragile &other) = default;
+        Fragile &operator=(const Fragile &other)
+        {
+            if (left-- == 0)
+                throw std::runtime_error{ "from an assignment" };
+            value = other.value;
+            return *this;
+        }
+    };
+
+    int Fragile::left = -1;
+
+    // Whichever assignment of a push() or a pop() throws first, the heap must be as before.
+    void testHeap()
+    {
+        for (int step = 0; step < 2; step++) {
+            MaxHeap<Fragile, 4> heap{ [](const Fragile &a, const Fragile &b) { return a.value > b.value; }, Fragile{ -1 } };
+            String res{ };
+            bool threw = false;
+
+            for (const int value : { 2, 3, 1 })
+                heap.push(Fragile{ value });
+            Fragile::left = 0;
+            try {
+                if (step == 0)
+                    heap.push(Fragile{ 4 });
+                else
+                    heap.pop();
+            }
+            catch (const std::runtime_error &) {
+                threw = true;
+            }
+            Fragile::left = -1;
+            while (!heap.isEmpty())
+                res += IntegerHelper::showIntegers({ heap.pop().value }) + " ";
+            checkEqual(res, "3 2 1 ", step == 0 ? "a push() that throws adds nothing to a heap" : "a pop() that throws takes nothing from it");
+            check(threw, "the assignment throws");
+        }
     }
 
     void testFileNames()
@@ -352,6 +426,11 @@ namespace
             const Verdict expected = (found.empty() ? Verdict::none : found.size() == 1 ? Verdict::unique : Verdict::multiple);
             bool ok = (verdict == expected);
 
+            // A solver can run again, with the same answer.
+            const Array<Array<Solver::Cell>> solutions = fast.solutions();
+            const std::size_t guesses = fast.guessCount();
+            ok = ok && fast.run() == verdict && fast.solutions() == solutions && fast.guessCount() == guesses;
+
             // Every board reported must be a solution, and two of them must differ.
             for (const Array<Solver::Cell> &board : fast.solutions()) {
                 for (int i = 0; i < m && ok; i++) {
@@ -374,6 +453,7 @@ namespace
             std::stringstream again{ text };
             Solver classic = Nonogram::readPuzzle(again).mkSolver(Mode::classic);
             const Verdict line_logic = classic.run();
+            ok = ok && classic.run() == line_logic && classic.solutions().size() == (line_logic == Verdict::unique ? 1u : 0u);
             if (line_logic == Verdict::unique)
                 ok = ok && expected == Verdict::unique && classic.solutions()[0] == fast.solutions()[0];
             else if (line_logic != Verdict::unknown)
@@ -620,6 +700,8 @@ int main()
 {
     testNonogramFiles();
     testFifteenFiles();
+    testShow();
+    testHeap();
     testFileNames();
     testVerdicts();
     testAgainstBruteForce();

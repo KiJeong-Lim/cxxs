@@ -5,16 +5,19 @@
 #include <stddef.h>
 
 static unsigned char received[4096];
+static unsigned long int received_at[4096]; /* when each byte comes */
 static size_t received_head = 0, received_tail = 0;
 static char sent[65536];
 static size_t sent_size = 0;
 static unsigned long int clock_ms = 0, delayed_ms = 0;
 
-void board_test_receive(const char *const bytes, const size_t count)
+void board_test_receive(const char *const bytes, const size_t count, const unsigned long int gap_ms) /* the first byte now */
 {
     size_t i;
-    for (i = 0; i < count && received_tail < sizeof received; i++)
+    for (i = 0; i < count && received_tail < sizeof received; i++) {
+        received_at[received_tail] = clock_ms + i * gap_ms;
         received[received_tail++] = (unsigned char)bytes[i];
+    }
 }
 
 const char *board_test_sent(size_t *const size)
@@ -35,12 +38,12 @@ unsigned long int board_test_delayed(void)
 
 int board_console_readable(void)
 {
-    return received_head < received_tail;
+    return received_head < received_tail && received_at[received_head] <= clock_ms;
 }
 
 int board_console_getc(void)
 {
-    return received_head < received_tail ? received[received_head++] : 0;
+    return board_console_readable() ? received[received_head++] : 0;
 }
 
 void board_console_write(const char *const bytes, const size_t count)

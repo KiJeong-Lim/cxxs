@@ -45,10 +45,10 @@ namespace
         return hex >= 16 ? '\0' : "0123456789ABCDEF"[hex];
     }
 
-    int leadingNumber(const unsigned char *const s, const int size)
+    int leadingNumber(const unsigned char *const s, const int size) // its first four digits: no key has more
     {
         int n = 0;
-        for (int i = 0; i < size && s[i] >= '0' && s[i] <= '9'; i++)
+        for (int i = 0; i < size && n < 1000 && s[i] >= '0' && s[i] <= '9'; i++)
             n = 10 * n + (s[i] - '0');
         return n;
     }
@@ -199,7 +199,7 @@ void test::lcd()
     scratch::sout << "-12.3456, printed with 3 decimals, keeps 2 to fit in its section:";
     for (int frame = 0; frame < 3; frame++) {
         if (frame > 0)
-            os.delay(1000);
+            os.delay(1100); // more than a page's second, as a clock may tick only every 16 ms (Windows)
         showCharging(screen, volts, charge, -12.3456);
         drawLcd(small, sent);
     }
@@ -241,11 +241,10 @@ KeyReader::Key KeyReader::poll()
             break;
         }
         const int byte = os.getch();
-        if (pending_size == 0)
-            pending_since = os.millis();
-        if (pending_size == PENDING_MAX) // nothing we know is this long: start over
-            pending_size = 0;
+        if (pending_size == PENDING_MAX) // only ESC [ can go on this long: its key is in what came first and last
+            pending_size--;
         pending[pending_size++] = static_cast<unsigned char>(byte);
+        pending_since = os.millis();
     }
     return Key{ Kind::None, 0, { } };
 }
@@ -270,6 +269,8 @@ int KeyReader::decodeVt100(Key &key) const
         if (pending_size < 2)
             return 0;
         if (pending[1] == '[') { // CSI: ESC [ parameters final
+            if (pending_size > 2 && pending[2] == '[') // F1 to F5 on the Linux console: ESC [ [ A to E
+                return pending_size > 3 ? 4 : 0;
             for (int i = 2; i < pending_size; i++) {
                 const unsigned char c = pending[i];
                 if (c >= 0x40 && c <= 0x7E) {
@@ -349,6 +350,8 @@ int KeyReader::decodeConio(Key &key) const
         return text(key, 1);
     if (pending_size < 2)
         return 0;
+    if (pending[1] < 0x31) // broken character, as no code page has such a second byte: drop its first byte
+        return 1;
     return text(key, 2);
 }
 
@@ -381,7 +384,6 @@ void KeyReader::drop(const int count)
 {
     std::memmove(pending, pending + count, static_cast<std::size_t>(pending_size - count));
     pending_size -= count;
-    pending_since = os.millis();
 }
 
 IO::IO(const int key_style)
@@ -392,6 +394,7 @@ IO::IO(const int key_style)
 void IO::setPrompt(const Prompt prompt)
 {
     this->prompt = prompt;
+    this->newline(); // what was typed so far is dropped, so the next line must not start over it
     this->clear();
 }
 
@@ -439,12 +442,15 @@ bool IO::takeKey(const KeyReader::Key &key)
         if (cursor < theend)
             erase(cursor, cursor + charSizeAt(cursor));
         break;
-    case Kind::Enter:
+    case Kind::Enter: {
+        char line[CAPACITY + 1];
+        std::memcpy(line, buffer, sizeof line);
         newline();
+        clear(); // before the prompt, which may throw, set another prompt or read a line itself
         if (prompt != nullptr)
-            prompt(buffer);
-        clear();
+            prompt(line);
         return true;
+    }
     case Kind::Cancel:
         newline();
         clear();

@@ -20,11 +20,16 @@ int utf8_char_size(int lead_byte)
 
 void print_and_wait(const char *const msg)
 {
+    int waited;
+
     os.write(msg, strlen(msg));
     os.write(os.newline, strlen(os.newline));
     os.getch();
-    while (os.kbhit()) /* the rest of a multi-byte key, such as an arrow */
-        os.getch();
+    for (waited = 0; waited < 50; waited += 5) { /* the rest of a multi-byte key, such as an arrow, which a serial line brings byte by byte */
+        while (os.kbhit())
+            os.getch();
+        os.delay(5);
+    }
 }
 
 void press_any_key()

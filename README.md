@@ -270,6 +270,8 @@ problem.solve([](const Array<int> &options) {
 });
 ```
 
+Each search works on a copy of the links and leaves the problem as it was, however it ends. So the function may also throw, or solve, copy or extend the problem it is given a solution of.
+
 A rotation or a reflection that leaves the board as it is turns each solution into another one, so it is enough to search for one of them. For that, the first piece that a solution uses gets only one of the places that are turned into each other. On a rectangle this cuts the time to about a third.
 
 A 6 x 10 board takes about 2 seconds at 2.3 GHz. The slowest board found so far, 7 x 8 without a corner, has 37324 solutions and takes about 12.
@@ -337,7 +339,7 @@ Where MeCapstone's version had its layout fixed at compile time and cut what did
 - What does not fit on the screen comes in pages. A page stays up for a while (2 seconds unless set otherwise); after that, each new frame shows the next page.
 - Only the cells that changed are sent, and the display is never cleared, so it does not flicker, and a slow I2C LCD gets as few bytes as possible.
 
-The display is a template argument: any type with its size as `static constexpr int COLUMNS, ROWS` and a `put()` that shows text at a row and column. The buffers then have the display's own size, fixed at compile time, and `put()` is a plain call that the compiler can inline. With the LiquidCrystal_I2C library MeCapstone used:
+The display is a template argument: any type with its size as `static constexpr int COLUMNS, ROWS` and a `put()` that shows text at a row and column. The buffers then have the display's own size, fixed at compile time, and `put()` is a plain call that the compiler can inline. If `put()` finds that the display has lost what it showed, it can start the display again and call the screen's `redraw()`: the next frame is then sent whole. With the LiquidCrystal_I2C library MeCapstone used:
 
 ```cpp
 struct I2cLcd {
@@ -376,7 +378,7 @@ void printCharging(LcdPrinterBase &lcd)   // one copy, for the 16x2 LCD and any 
 }
 ```
 
-For an Arduino Uno (avr-gcc 7.3, `-Os`), a program that shows MeCapstone's charging screen on a 16x2 LCD takes 6,226 bytes of flash, nearly all of it the printer and the floating-point and 64-bit arithmetic its number formats need; a second display type of another size adds 956 bytes. An `LcdPrinter<I2cLcd>` takes 189 bytes of stack, its buffers included, and an `LcdScreen<I2cLcd>` 49 bytes.
+For an Arduino Uno (avr-gcc 7.3, `-Os`), a program that shows MeCapstone's charging screen on a 16x2 LCD takes 6,392 bytes of flash, nearly all of it the printer and the floating-point and 64-bit arithmetic its number formats need; a second display type of another size adds 1,058 bytes. An `LcdPrinter<I2cLcd>` takes 189 bytes of stack, its buffers included, and an `LcdScreen<I2cLcd>` 49 bytes.
 
 The printer is all in the header and needs nothing but `os.millis()` from the hardware layer (`ConsoleLcd`, the display of menu `#6`, also uses `os.write()`). It uses no heap and only C headers, and builds with avr-gcc for an Arduino Uno.
 
@@ -410,7 +412,7 @@ The other backend files compile to nothing, so a project can simply include all 
 
 ### Putting it on a board
 
-1. Add `src/io.hpp`, `src/io.cpp`, `src/cscratch.h`, `src/cscratch.c` and `src/cscratch_board.c` to the board's project and define `SCRATCH_BOARD`.
+1. Add `src/io.hpp`, `src/io.cpp`, `src/pprinters.hpp`, `src/cscratch.h`, `src/cscratch.c` and `src/cscratch_board.c` to the board's project and define `SCRATCH_BOARD`.
 2. Provide these five functions in the board's code (declare them `extern "C"` in a C++ file):
 
    ```c
@@ -427,4 +429,4 @@ The board backend ends lines with `"\r\n"` and pauses 5 ms after each `SerialPri
 
 ### Tests and other builds
 
-`make test` builds and runs the host tests: `tests/io_test` checks key decoding, the editor against a model over thousands of random editing sessions, what it leaves on the screen, and `SerialPrinter`, all on a scripted console; `tests/lcd_test` checks the LCD printer's layout, numbers, pages and the cells it sends, on a recording display; `tests/board_test` runs the board backend with scripted board functions, the LCD printer included; `tests/puzzle_test` checks what the puzzle readers accept and the message for each mistake, the file name prompt, and the nonogram and sudoku verdicts, comparing the nonogram search with a brute-force count of the solutions of 4000 small random puzzles and the sudoku search with plain backtracking on 1500 random puzzles; `tests/cover_test` checks the exact cover engine against a search over every set of options on 3000 random problems and against the sudoku solver, and the pentomino solver against published counts and against a plain search on 2000 random boards, many of them symmetric or with letters given. `make` builds the whole program for a Linux or macOS terminal as `build/cxxs`.
+`make test` builds and runs the host tests: `tests/io_test` checks key decoding, the editor against a model over thousands of random editing sessions, what it leaves on the screen, and `SerialPrinter`, all on a scripted console; `tests/lcd_test` checks the LCD printer's layout, numbers, pages and the cells it sends, on a recording display; `tests/board_test` runs the board backend with scripted board functions, the LCD printer included; `tests/puzzle_test` checks what the puzzle readers accept and the message for each mistake, the file name prompt, and the nonogram and sudoku verdicts, comparing the nonogram search with a brute-force count of the solutions of 4000 small random puzzles and the sudoku search with plain backtracking on 1500 random puzzles; `tests/cover_test` checks the exact cover engine against a search over every set of options on 3000 random problems and against the sudoku solver, that a problem stays as it was after a search that ends in an exception or runs out of memory, and the pentomino solver against published counts and against a plain search on 2000 random boards, many of them symmetric or with letters given. `make` builds the whole program for a Linux or macOS terminal as `build/cxxs`.

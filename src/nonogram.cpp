@@ -60,7 +60,7 @@ namespace
         if (clue.size() == 1 && clue[0] == 0)
             return 0;
         for (const int block : clue)
-            total += block + 1;
+            total += static_cast<long long int>(block) + 1;
         return total;
     }
 
@@ -164,7 +164,7 @@ Nonogram Nonogram::readPuzzle(std::istream &in)
 bool Nonogram::isWellFormed() const
 {
     const std::size_t m = rows.size(), n = cols.size();
-    int row_total = 0, col_total = 0;
+    long long int row_total = 0, col_total = 0; // a sum of a few ints need not fit in an int
 
     if (m == 0 || n == 0)
         return false;
@@ -180,18 +180,12 @@ bool Nonogram::isWellFormed() const
                 return false;
         }
         else {
-            int t = 0;
             for (std::size_t k = 0; k < rows[i].size(); k++)
                 if (rows[i][k] <= 0)
                     return false;
-                else {
+                else
                     row_total += rows[i][k];
-                    if (t == 0)
-                        t = rows[i][k];
-                    else
-                        t += rows[i][k] + 1;
-                }
-            if (int2size_t(t) > n) // a row has n cells
+            if (cellsNeeded(rows[i]) > static_cast<long long int>(n)) // a row has n cells
                 return false;
         }
     for (std::size_t j = 0; j < n; j++)
@@ -200,18 +194,12 @@ bool Nonogram::isWellFormed() const
                 return false;
         }
         else {
-            int t = 0;
             for (std::size_t k = 0; k < cols[j].size(); k++)
                 if (cols[j][k] <= 0)
                     return false;
-                else {
+                else
                     col_total += cols[j][k];
-                    if (t == 0)
-                        t = cols[j][k];
-                    else
-                        t += cols[j][k] + 1;
-                }
-            if (int2size_t(t) > m) // a column has m cells
+            if (cellsNeeded(cols[j]) > static_cast<long long int>(m)) // a column has m cells
                 return false;
         }
     return row_total == col_total; // both count every black cell
@@ -274,10 +262,26 @@ std::string Nonogram::Solver::solve()
     return std::string{ };
 }
 
+// A copy of the solver does the work, and this one only takes its results: so it can run
+// again, with the same answer.
+Nonogram::Solver::Verdict Nonogram::Solver::run()
+{
+    found.clear();
+    open_cells = guess_count = 0;
+
+    Solver work{ *this };
+    const Verdict verdict = work.runOnce();
+
+    found = work.found;
+    open_cells = work.open_cells;
+    guess_count = work.guess_count;
+    return verdict;
+}
+
 // Line logic first: solve every row and column again and again until nothing changes.
 // It only decides cells that every solution shares, so if it decides them all, that is
 // the only solution. In fast mode, the cells it leaves open are then searched.
-Nonogram::Solver::Verdict Nonogram::Solver::run()
+Nonogram::Solver::Verdict Nonogram::Solver::runOnce()
 {
     bool has_changed = true, all_done = true;
 

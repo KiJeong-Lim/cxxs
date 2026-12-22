@@ -153,13 +153,15 @@ public:
         Array<std::size_t> line_lo;
         Array<std::size_t> line_hi;
     public:
-        Solver(const Array<Array<int>> &rows, const Array<Array<int>> &cols, Mode mode = Mode::classic);
-        Solver() = delete;
+        Solver() = delete;   // see Nonogram::mkSolver()
         String solve(void);  // run() and describe the result
-        Verdict run(void);   // call once
+        Verdict run(void);
         const Array<Array<Cell>> &solutions(void) const;
         std::size_t guessCount(void) const;
     private:
+        friend class Nonogram; // mkSolver() checks the clues first: a block too long would be written past its line
+        Solver(const Array<Array<int>> &rows, const Array<Array<int>> &cols, Mode mode);
+        Verdict runOnce(void); // leaves the board and the search state as they end up
         Cell &at(std::size_t i, std::size_t j);
         bool traverseRow(std::size_t i);
         bool traverseCol(std::size_t j);
