@@ -307,7 +307,13 @@ int KeyReader::decodeVt100(Key &key) const
         return 1;
     if (b < 0x80)
         return text(key, 1);
-    const int size = os.char_size(b);
+    return decodeUtf8(key);
+}
+
+int KeyReader::decodeUtf8(Key &key) const // a character of more than one byte
+{
+    const int size = os.char_size(pending[0]);
+
     if (size < 2 || size > 4) // cannot start a UTF-8 character (or a broken char_size)
         return 1;
     for (int i = 1; i < size && i < pending_size; i++)
@@ -325,12 +331,13 @@ int KeyReader::decodeConio(Key &key) const
     if (b == 0x00 || b == 0xE0) {
         if (pending_size < 2)
             return 0;
-        // In a double-byte code page 0xE0 can also start a character; its second byte is
-        // then 0xA1 or more, above the key codes that matter here.
-        if (b == 0xE0 && pending[1] >= 0xA1 && os.char_size(0xE0) == 2)
-            return text(key, 2);
-        key.kind = conioKey(pending[1]);
-        return 2;
+        // 0xE0 can also start a character, of two bytes in a double-byte code page and of
+        // three in UTF-8. Its second byte is then 0xA0 or more, above the key codes that
+        // matter here.
+        if (b == 0x00 || pending[1] < 0xA0 || os.char_size(0xE0) < 2) {
+            key.kind = conioKey(pending[1]);
+            return 2;
+        }
     }
     if (b == '\r' || b == '\n') {
         key.kind = Kind::Enter;
@@ -346,6 +353,8 @@ int KeyReader::decodeConio(Key &key) const
     }
     if (b < 0x20)
         return 1;
+    if (b >= 0x80 && os.char_size(0xE0) == 3) // the code page is UTF-8
+        return decodeUtf8(key);
     if (b < 0x80 || os.char_size(b) != 2)
         return text(key, 1);
     if (pending_size < 2)
@@ -363,7 +372,7 @@ int KeyReader::giveUp(Key &key) const // nothing more arrived: what to make of `
         key.kind = Kind::Cancel; // the Esc key itself
         return 1;
     }
-    if (style == OS_KEYS_CONIO && pending[0] == 0xE0 && os.char_size(0xE0) != 2)
+    if (style == OS_KEYS_CONIO && pending[0] == 0xE0 && os.char_size(0xE0) < 2)
         return text(key, 1); // 0xE0 typed as a character in a single-byte code page
     return 1; // an unfinished character or key: drop its first byte
 }
