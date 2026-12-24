@@ -337,12 +337,26 @@ namespace
             { "\xb0\xa1", CP949, "Text(\\xB0\\xA1)" }, { "\xe0\xa1", CP949, "Text(\\xE0\\xA1)" }, { "\xe0K", CP949, "Left" },
             { "\xb0", CP949, "None" }, { "\xe0", CP949, "None" }, { "\xb0" "A", CP949, "Text(\\xB0A)" },
             { "\xb0\r", CP949, "Enter" }, { "\xb0\x08", CP949, "Backspace" }, { B("\xb0\x00K"), CP949, "Left" }, // the second byte is missing
+            { "\xc3\xa9", UTF8, "Text(\\xC3\\xA9)" }, { "\xea\xb0\x80", UTF8, "Text(\\xEA\\xB0\\x80)" }, // code page 65001
+            { "\xf0\x9f\x98\x80", UTF8, "Text(\\xF0\\x9F\\x98\\x80)" }, { "\xe0\xb8\x81", UTF8, "Text(\\xE0\\xB8\\x81)" },
+            { "\xe0K", UTF8, "Left" }, { B("\x00K"), UTF8, "Left" }, { "\xe0", UTF8, "None" }, { "\xea\xb0", UTF8, "None" }, { "\xea" "a", UTF8, "Text(a)" },
         });
 
         KeyReader reader{ OS_KEYS_CONIO }; // conio reports Esc as one byte: no timeout needed
         fake_reset();
         fake_input("\x1b", 1);
         checkEqual(describe(reader.poll()), "Cancel", "conio Esc arrives at once");
+
+        KeyReader late{ OS_KEYS_CONIO }; // the second byte of a character never comes
+        fake_reset();
+        fake_set_charset(CP949);
+        fake_input("\xb0", 1);
+        late.poll();
+        fake_advance(100);
+        late.poll();
+        fake_input("A", 1);
+        checkEqual(describe(late.poll()), "Text(A)", "after the timeout, a first byte does not take the next key for its second one");
+        fake_set_charset(UTF8);
     }
 
     void testEditor()
@@ -385,6 +399,8 @@ namespace
         checkEqual(submit(dos, "abc" + B("\x00K") + B("\x00S")), "ab", "conio: keypad keys (0x00 prefix) work too");
         fake_set_charset(CP949);
         checkEqual(submit(dos, "\xb0\xa1\xc7\xd1\x08"), "\xb0\xa1", "conio, code page 949: Backspace removes a whole character");
+        fake_set_charset(UTF8);
+        checkEqual(submit(dos, "\xea\xb0\x80\xeb\x82\x98\x08"), "\xea\xb0\x80", "conio, code page 65001: Backspace removes a whole character");
         got_cancel = false;
         fake_reset();
         feed(dos, "ab\x1b", false);
@@ -406,6 +422,9 @@ namespace
         fuzzEditor({ OS_KEYS_CONIO, CP949, "conio, code page 949",
                      { "a", "b", "Z", "0", " ", "\xb0\xa1", "\xc7\xd1", "\xe0\xa1" },
                      { "\xe0K", B("\x00K") }, { "\xe0M", B("\x00M") }, { "\xe0G" }, { "\xe0O" }, { "\xe0S", B("\x00S") }, { "\x08" } }, 4000, 2);
+        fuzzEditor({ OS_KEYS_CONIO, UTF8, "conio, code page 65001",
+                     { "a", "b", "Z", "0", " ", "\xc3\xa9", "\xea\xb0\x80", "\xe0\xb8\x81", "\xf0\x9f\x98\x80" },
+                     { "\xe0K", B("\x00K") }, { "\xe0M", B("\x00M") }, { "\xe0G" }, { "\xe0O" }, { "\xe0S", B("\x00S") }, { "\x08" } }, 4000, 4);
         fuzzEditor({ OS_KEYS_CONIO, SINGLE, "conio, single-byte code page",
                      { "a", "b", "Z", "0", " ", "\x82", "\xa4" },
                      { "\xe0K" }, { "\xe0M" }, { "\xe0G" }, { "\xe0O" }, { "\xe0S" }, { "\x08" } }, 4000, 3);

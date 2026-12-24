@@ -404,7 +404,7 @@ Everything the program needs from the machine is in `struct OS_C_API` in `src/cs
 
 | Backend | File | Built when | Special keys | Text |
 |---|---|---|---|---|
-| Windows console | `src/cscratch.c` | `_WIN32` | conio: 0x00 or 0xE0, then a code | console code page (949, ...) |
+| Windows console | `src/cscratch.c` | `_WIN32` | conio: 0x00 or 0xE0, then a code | console code page (949, 65001 for UTF-8, ...) |
 | Linux/macOS terminal | `src/cscratch_posix.c` | `__unix__` or `__APPLE__` | VT100: `ESC [ D`, `ESC [ 3 ~`, ... | UTF-8 |
 | Board | `src/cscratch_board.c` | `SCRATCH_BOARD` | VT100, as a serial terminal sends them | UTF-8 |
 

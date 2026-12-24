@@ -93,10 +93,14 @@ unsigned long int tick_ms()
 }
 
 /* Characters arrive in the console's code page; in a double-byte code page such as
- * 949 (Korean), a lead byte is followed by one more byte. */
+ * 949 (Korean), a lead byte is followed by one more byte. Code page 65001 is UTF-8. */
 int console_char_size(int lead_byte)
 {
-    return IsDBCSLeadByteEx(GetConsoleCP(), (BYTE)lead_byte) ? 2 : 1;
+    const UINT code_page = GetConsoleCP();
+
+    if (code_page == CP_UTF8)
+        return utf8_char_size(lead_byte);
+    return IsDBCSLeadByteEx(code_page, (BYTE)lead_byte) ? 2 : 1;
 }
 
 #endif
