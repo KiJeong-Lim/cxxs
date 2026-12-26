@@ -15,7 +15,7 @@ extern "C" {
 #endif
 
 /* Everything the program needs from the machine. One backend defines `os`:
- *   cscratch.c        Windows console (conio), built when _WIN32 is defined
+ *   cscratch.c        Windows console, built when _WIN32 is defined
  *   cscratch_posix.c  Linux/macOS terminal, built on __unix__/__APPLE__
  *   cscratch_board.c  a board's serial console, built when SCRATCH_BOARD is defined
  *   tests/fake_os.c   a scripted console for the host tests (SCRATCH_FAKE_OS)

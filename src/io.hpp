@@ -20,7 +20,8 @@ using String = std::string;
 // character until the rest arrives or a short timeout passes.
 //   OS_KEYS_VT100: arrows and Home/End/Delete as ESC [ ... or ESC O ... sequences,
 //                  Backspace as 0x08 or 0x7F, text in UTF-8.
-//   OS_KEYS_CONIO: 0x00 or 0xE0 followed by a key code, text in the console code page.
+//   OS_KEYS_CONIO: 0x00 or 0xE0 followed by a key code, text in the console code page,
+//                  which can be UTF-8.
 class KeyReader {
 public:
     enum class Kind { None, Text, Left, Right, Home, End, Delete, Backspace, Enter, Cancel };
@@ -41,6 +42,7 @@ private:
     int decode(Key &key);
     int decodeVt100(Key &key) const;
     int decodeConio(Key &key) const;
+    int decodeUtf8(Key &key) const;
     int giveUp(Key &key) const;
     int text(Key &key, int size) const;
     void drop(int count);
